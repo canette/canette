@@ -67,7 +67,7 @@ func (p *TrivyProvider) Scan(ctx context.Context, deploymentID, imageRef string)
 	jobName := ScanName(deploymentID, "trivy")
 
 	job := p.buildJob(deploymentID, imageRef, jobName)
-	if _, err := p.k8s.BatchV1().Jobs(p.namespace).Create(ctx, job, metav1.CreateOptions{}); err != nil {
+	if err := k8sjobs.CreateJob(ctx, p.k8s, p.namespace, job); err != nil {
 		return &ScanResult{Status: "error"}, fmt.Errorf("create trivy scan job: %w", err)
 	}
 	log.Info("trivy scan job created", zap.String("job", jobName))

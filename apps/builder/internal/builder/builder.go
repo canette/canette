@@ -38,6 +38,8 @@ type Storer interface {
 	ClaimPending(ctx context.Context, limit int) ([]store.PendingDeployment, error)
 	AppendLog(ctx context.Context, deploymentID, stream, line string) error
 	MarkFailed(ctx context.Context, deploymentID, errMsg string) error
+	Requeue(ctx context.Context, deploymentID string) (bool, error)
+	FailAbandoned(ctx context.Context, errMsg string) ([]string, error)
 	GetGitCredential(ctx context.Context, id string) (*store.GitCredential, error)
 	SetDeploymentCanetteConfig(ctx context.Context, deploymentID, yamlContent string) error
 	UpdateCommitSha(ctx context.Context, deploymentID, sha string) error
@@ -165,6 +167,81 @@ func effectiveCanetteConfig(dep store.PendingDeployment, repo string) (string, e
 	return merged, nil
 }
 
+// cleanupTimeout bounds the writes and deletes a build makes after its
+// context ended: on shutdown that context is already cancelled.
+const cleanupTimeout = 10 * time.Second
+
+// detached returns a context for cleanup that outlives ctx's cancellation.
+func detached(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+}
+
+// deleteSecret removes a per-build Secret, also when the build was cancelled
+// by shutdown, so a git credential is never left behind in the namespace.
+func (b *Builder) deleteSecret(ctx context.Context, name string) {
+	cctx, cancel := detached(ctx)
+	defer cancel()
+	k8sjobs.DeleteSecret(cctx, b.k8s, b.cfg.Namespace, name)
+}
+
+// deleteBuildObjects removes a deployment's build and scan Jobs and its
+// per-build Secrets. Errors are logged: what's left is replaced by the next
+// attempt (CreateJob, createSecret) or removed by the Jobs' TTL.
+func (b *Builder) deleteBuildObjects(ctx context.Context, log *zap.Logger, deploymentID string) {
+	for _, job := range []string{k8sjobs.JobName(deploymentID), scanner.ScanName(deploymentID, b.scanProviderName)} {
+		if err := k8sjobs.DeleteJob(ctx, b.k8s, b.cfg.Namespace, job); err != nil {
+			log.Warn("delete build job failed", zap.String("job", job), zap.Error(err))
+		}
+	}
+	k8sjobs.DeleteSecret(ctx, b.k8s, b.cfg.Namespace, k8sjobs.CredSecretName(deploymentID))
+	k8sjobs.DeleteSecret(ctx, b.k8s, b.cfg.Namespace, k8sjobs.RegistryAuthSecretName(deploymentID))
+}
+
+// requeueInterrupted puts a build the builder is shutting down on back in the
+// queue, so the next builder starts it again, instead of leaving it in
+// building, where nothing would claim it. Its Jobs are deleted first, so
+// nothing of this attempt runs on once the deployment is queued. If the
+// requeue fails, the next builder fails it at startup (failAbandoned).
+func (b *Builder) requeueInterrupted(ctx context.Context, log *zap.Logger, deploymentID string) {
+	cctx, cancel := detached(ctx)
+	defer cancel()
+	b.deleteBuildObjects(cctx, log, deploymentID)
+	requeued, err := b.store.Requeue(cctx, deploymentID)
+	if err != nil {
+		log.Error("requeue interrupted build failed", zap.Error(err))
+		return
+	}
+	if requeued {
+		log.Info("build interrupted by shutdown; queued again")
+		_ = b.store.AppendLog(cctx, deploymentID, "stdout", "[canette] build interrupted: the builder restarted. It starts again from the beginning.")
+	}
+}
+
+const abandonedMessage = "the build stopped without finishing: the builder was stopped or crashed while it ran. Deploy again"
+
+// failAbandoned runs once at startup. It fails the builds a builder that
+// crashed or was killed left in building or scanning, and removes their Jobs
+// and Secrets. A builder that shuts down cleanly queues its builds again
+// instead (requeueInterrupted). These are failed rather than queued again: a
+// build that crashes the builder would otherwise crash every builder after it.
+// Only safe while no other builder runs, which the chart's strategy: Recreate
+// guarantees.
+func (b *Builder) failAbandoned(ctx context.Context) {
+	ids, err := b.store.FailAbandoned(ctx, abandonedMessage)
+	if err != nil {
+		if ctx.Err() == nil {
+			b.log.Warn("fail abandoned builds", zap.Error(err))
+		}
+		return
+	}
+	for _, id := range ids {
+		log := b.log.With(zap.String("deployment", id))
+		log.Warn("failed an abandoned build")
+		_ = b.store.AppendLog(ctx, id, "stdout", "[canette] build failed: "+abandonedMessage)
+		b.deleteBuildObjects(ctx, log, id)
+	}
+}
+
 // New creates a Builder.
 func New(
 	s Storer,
@@ -219,6 +296,7 @@ func (b *Builder) Run(ctx context.Context) error {
 		zap.Duration("poll_interval", b.pollInterval),
 		zap.Int("max_concurrent", b.maxConcurrent),
 	)
+	b.failAbandoned(ctx)
 	ticker := time.NewTicker(b.pollInterval)
 	defer ticker.Stop()
 	for {
@@ -263,9 +341,15 @@ func (b *Builder) build(ctx context.Context, dep store.PendingDeployment) {
 
 	jobName := k8sjobs.JobName(dep.ID)
 
-	// Ensure MarkFailed is called on any error path.
+	// Ensure MarkFailed is called on any error path. On shutdown the build is
+	// queued again instead: it didn't fail, the builder stopped. This runs
+	// after the deferred Secret deletes below.
 	var lastErr error
 	defer func() {
+		if ctx.Err() != nil {
+			b.requeueInterrupted(ctx, log, dep.ID)
+			return
+		}
 		if lastErr != nil {
 			log.Error("build failed", zap.Error(lastErr))
 			_ = b.store.AppendLog(ctx, dep.ID, "stdout", "[canette] build failed: "+lastErr.Error())
@@ -356,7 +440,7 @@ func (b *Builder) build(ctx context.Context, dep store.PendingDeployment) {
 				lastErr = fmt.Errorf("create credential secret: %w", err)
 				return
 			}
-			defer k8sjobs.DeleteSecret(ctx, b.k8s, b.cfg.Namespace, credSecretName)
+			defer b.deleteSecret(ctx, credSecretName)
 		}
 	}
 
@@ -395,7 +479,7 @@ func (b *Builder) build(ctx context.Context, dep store.PendingDeployment) {
 			lastErr = fmt.Errorf("create registry auth secret: %w", err)
 			return
 		}
-		defer k8sjobs.DeleteSecret(ctx, b.k8s, b.cfg.Namespace, regAuthSecretName)
+		defer b.deleteSecret(ctx, regAuthSecretName)
 		jobCfg.RegistryAuthSecret = regAuthSecretName
 	}
 
@@ -408,7 +492,7 @@ func (b *Builder) build(ctx context.Context, dep store.PendingDeployment) {
 		jobCfg,
 	)
 	k8sjobs.LogJobManifest(log, job)
-	if _, err := b.k8s.BatchV1().Jobs(b.cfg.Namespace).Create(ctx, job, metav1.CreateOptions{}); err != nil {
+	if err := k8sjobs.CreateJob(ctx, b.k8s, b.cfg.Namespace, job); err != nil {
 		lastErr = fmt.Errorf("create job: %w", err)
 		return
 	}

@@ -8,6 +8,13 @@ metadata:
     {{- include "canette.labels" . | nindent 4 }}
 spec:
   replicas: 1
+  # RollingUpdate would run the old and new builder side by side during an
+  # upgrade. A starting builder fails every build left in building or
+  # scanning, taking them for builds a crashed builder abandoned
+  # (store.FailAbandoned), which assumes no other builder is running them.
+  # Recreate stops the old one first; it queues its builds again on SIGTERM.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: canette-builder
