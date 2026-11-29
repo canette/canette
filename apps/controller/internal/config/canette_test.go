@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"canette.dev/lib/canetteyaml"
 )
 
 func TestResolveSecurity(t *testing.T) {
@@ -87,6 +89,50 @@ func TestResolveSecurityErrors(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %q, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestResolveSecurity_MergedWithRepoFile runs the stored config and a repo
+// canette.yaml through the builder's merge (canetteyaml.CheckSecurityOverride
+// and MergeConfig) and resolves the result as the controller does (#62).
+func TestResolveSecurity_MergedWithRepoFile(t *testing.T) {
+	tests := []struct {
+		name, stored, repo string
+		wantErr            bool // the builder fails the deployment
+		wantHardened       bool
+		wantReadOnly       bool
+	}{
+		{"stored hardened, repo with only build", "security:\n  hardened: true\n", "build:\n  dockerfile: Dockerfile\n", false, true, true},
+		{"stored hardened, repo hardened false", "security:\n  hardened: true\n", "security:\n  hardened: false\n", true, false, false},
+		{"stored off, repo hardened", "security:\n  hardened: false\n", "security:\n  hardened: true\n", false, true, true},
+		{"no stored block, repo hardened", "replicas: 1\n", "security:\n  hardened: true\n", false, true, true},
+		{"both off", "security:\n  hardened: false\n", "security:\n  hardened: false\n", false, false, false},
+		{"both missing", "replicas: 1\n", "build:\n  dockerfile: Dockerfile\n", false, false, false},
+		{"stored hardened, repo writable rootfs", "security:\n  hardened: true\n", "security:\n  read_only_root_filesystem: false\n", true, false, false},
+		{"repo-only hardened with writable rootfs", "", "security:\n  hardened: true\n  read_only_root_filesystem: false\n", false, true, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := canetteyaml.CheckSecurityOverride(tt.stored, tt.repo); (err != nil) != tt.wantErr {
+				t.Fatalf("CheckSecurityOverride error = %v, wantErr %v", err, tt.wantErr)
+			} else if err != nil {
+				return
+			}
+			merged, err := canetteyaml.MergeConfig(tt.stored, tt.repo)
+			if err != nil {
+				t.Fatalf("MergeConfig: %v", err)
+			}
+			h, _, err := ResolveSecurity(merged)
+			if err != nil {
+				t.Fatalf("ResolveSecurity: %v", err)
+			}
+			if (h != nil) != tt.wantHardened {
+				t.Fatalf("hardened = %v, want %v (merged:\n%s)", h != nil, tt.wantHardened, merged)
+			}
+			if h != nil && h.ReadOnlyRootFS != tt.wantReadOnly {
+				t.Errorf("read-only rootfs = %v, want %v", h.ReadOnlyRootFS, tt.wantReadOnly)
 			}
 		})
 	}

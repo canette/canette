@@ -91,9 +91,10 @@ func run() error {
 	// Merge build config: repo fields win over UI fields.
 	cfg := mergeBuildConfig(uiCfg, repoCfg)
 
-	// Emit the repo's raw canette.yaml so the builder service can overwrite
-	// deployments.canette_config (runtime fields: resources, replicas, etc.).
-	// Only emitted when a repo canette.yaml exists — preserving the UI snapshot otherwise.
+	// Emit the repo's raw canette.yaml. The builder service layers it over the
+	// stored config it read from the database and stores the result in
+	// deployments.canette_config for the runtime fields (resources, replicas,
+	// security, ...). Only emitted when a repo canette.yaml exists.
 	if rawYAML, readErr := os.ReadFile(canetteYAMLPath); readErr == nil {
 		fmt.Printf("CAN_CANETTE_CONFIG=%s\n", base64.StdEncoding.EncodeToString(rawYAML))
 	}

@@ -249,8 +249,9 @@ func (s *Store) SetScanResults(ctx context.Context, deploymentID, scanStatus, sc
 	return nil
 }
 
-// SetDeploymentCanetteConfig stores the raw canette.yaml content from the repo
-// on the deployment record so the controller can use it at deploy time.
+// SetDeploymentCanetteConfig stores the effective canette config (the repo's
+// canette.yaml layered over the stored one) on the deployment record so the
+// controller can use it at deploy time.
 func (s *Store) SetDeploymentCanetteConfig(ctx context.Context, deploymentID, yamlContent string) error {
 	_, err := s.db.ExecContext(ctx,
 		"UPDATE deployments SET canette_config = $1 WHERE id = $2",
