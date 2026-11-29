@@ -146,6 +146,7 @@ Auth is handled by `better-auth` embedded in the API server. Supported methods i
 ### `apps/builder` (Go)
 - Creates Kubernetes `Job` resources for each build (git-clone init container + railpack main container)
 - Monitors Job completion via the K8s watch API
+- On SIGTERM a build or scan in progress is not failed: `requeueInterrupted` deletes its Jobs and per-build Secrets with a context that outlives the cancellation, then puts the deployment back to `pending_build` (`store.Requeue`), so the next builder starts it again. At startup the builder fails every row still in `building`/`scanning` (`store.FailAbandoned`): a clean shutdown requeued its builds, so those were left by a crashed or killed builder, and requeueing them could crash-loop the builder on a build that kills it. This assumes no other builder runs, which the chart's `strategy: Recreate` guarantees (keep it, and keep `replicas: 1`). `k8s.CreateJob` and the per-build Secret creates replace a leftover object of the same name
 - Writes image digest back to the database on success
 - Writes error details on failure
 - Handles build log streaming (tails pod logs, writes to database)

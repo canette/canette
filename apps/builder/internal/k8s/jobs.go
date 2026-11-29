@@ -86,7 +86,7 @@ func CreateRegistryAuthSecret(ctx context.Context, client kubernetes.Interface, 
 			corev1.DockerConfigJsonKey: []byte(configJSON),
 		},
 	}
-	if _, err := client.CoreV1().Secrets(namespace).Create(ctx, secret, metav1.CreateOptions{}); err != nil {
+	if err := createSecret(ctx, client, namespace, secret); err != nil {
 		return fmt.Errorf("create registry auth secret: %w", err)
 	}
 	return nil
@@ -318,11 +318,41 @@ func CreateGitCredSecret(
 		},
 		Data: data,
 	}
-	_, err := client.CoreV1().Secrets(namespace).Create(ctx, secret, metav1.CreateOptions{})
-	if err != nil {
+	if err := createSecret(ctx, client, namespace, secret); err != nil {
 		return fmt.Errorf("create git cred secret: %w", err)
 	}
 	return nil
+}
+
+// createSecret creates a per-build Secret, replacing one of the same name. A
+// build that was interrupted and queued again, or one whose cleanup failed,
+// can leave it behind, and its name is derived from the deployment ID.
+func createSecret(ctx context.Context, client kubernetes.Interface, namespace string, secret *corev1.Secret) error {
+	_, err := client.CoreV1().Secrets(namespace).Create(ctx, secret, metav1.CreateOptions{})
+	if !apierrors.IsAlreadyExists(err) {
+		return err
+	}
+	if err := client.CoreV1().Secrets(namespace).Delete(ctx, secret.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	_, err = client.CoreV1().Secrets(namespace).Create(ctx, secret, metav1.CreateOptions{})
+	return err
+}
+
+// CreateJob creates a per-build Job (a build or a scan), replacing a leftover
+// Job of the same name. The name is derived from the deployment ID, and only
+// the builder holding the deployment in building or scanning creates it, so a
+// Job that is already there belongs to an earlier, interrupted attempt.
+func CreateJob(ctx context.Context, client kubernetes.Interface, namespace string, job *batchv1.Job) error {
+	_, err := client.BatchV1().Jobs(namespace).Create(ctx, job, metav1.CreateOptions{})
+	if !apierrors.IsAlreadyExists(err) {
+		return err
+	}
+	if err := DeleteJob(ctx, client, namespace, job.Name); err != nil {
+		return err
+	}
+	_, err = client.BatchV1().Jobs(namespace).Create(ctx, job, metav1.CreateOptions{})
+	return err
 }
 
 // ContainerStarted reports whether the pod's container or init container

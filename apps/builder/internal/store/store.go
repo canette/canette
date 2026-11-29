@@ -173,6 +173,48 @@ func (s *Store) SupersedeReplaced(ctx context.Context, deploymentID string) (boo
 	return n > 0, err
 }
 
+// Requeue puts a build that the builder gave up on while shutting down back
+// in the queue (building or scanning → pending_build), so the next builder
+// builds it again from the start. It reports false when the deployment had
+// already moved on, for example superseded by a newer deploy.
+func (s *Store) Requeue(ctx context.Context, deploymentID string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE deployments SET status = 'pending_build', updated_at = $1
+		WHERE id = $2 AND status IN ('building', 'scanning')`,
+		time.Now().UTC(), deploymentID)
+	if err != nil {
+		return false, fmt.Errorf("requeue: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// FailAbandoned fails every build in building or scanning. It is called at
+// startup, when no other builder runs (the chart uses strategy: Recreate) and a
+// builder that shut down cleanly has queued its builds again, so these rows
+// were left by one that crashed or was killed. It returns the IDs it failed,
+// so the caller can clean up their Kubernetes objects.
+func (s *Store) FailAbandoned(ctx context.Context, errMsg string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		UPDATE deployments SET status = 'failed', error_message = $1, updated_at = $2
+		WHERE status IN ('building', 'scanning')
+		RETURNING id`,
+		errMsg, time.Now().UTC())
+	if err != nil {
+		return nil, fmt.Errorf("fail abandoned builds: %w", err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan abandoned build: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // MarkFailed transitions any non-terminal status → failed and records the error.
 func (s *Store) MarkFailed(ctx context.Context, deploymentID, errMsg string) error {
 	now := time.Now().UTC()
