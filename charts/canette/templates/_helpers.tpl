@@ -173,3 +173,26 @@ true
 true
 {{- end -}}
 {{- end }}
+
+{{/* Egress rules shared by the buildkitd and build-job NetworkPolicies when
+     buildkit.restrictEgress is true: the public internet with private (RFC 1918,
+     CGNAT), link-local (cloud metadata, 169.254.169.254) and loopback ranges
+     blocked, followed by the operator's buildkit.extraEgress rules (for a Git
+     server, package mirror or registry on a private address).
+     Keep the blocked list in sync with the app-namespace policy in
+     apps/controller/internal/k8s/resources.go. */}}
+{{- define "canette.buildEgress" -}}
+- to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except:
+          - 10.0.0.0/8
+          - 172.16.0.0/12
+          - 192.168.0.0/16
+          - 100.64.0.0/10
+          - 169.254.0.0/16
+          - 127.0.0.0/8
+{{- with .Values.buildkit.extraEgress }}
+{{ toYaml . }}
+{{- end }}
+{{- end }}
