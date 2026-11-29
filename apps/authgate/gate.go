@@ -7,16 +7,16 @@ import (
 	"time"
 
 	"go.uber.org/zap"
-	"golang.org/x/crypto/bcrypt"
 )
 
 // gate holds the wiring needed to serve one app's traffic: verify
 // credentials (Basic Auth header or session cookie) and reverse-proxy
 // authenticated requests to the app container on localhost.
 type gate struct {
-	cfg   config
-	log   *zap.Logger
-	proxy *httputil.ReverseProxy
+	cfg      config
+	log      *zap.Logger
+	proxy    *httputil.ReverseProxy
+	password *passwordChecker
 }
 
 func newGate(log *zap.Logger, cfg config) *gate {
@@ -48,7 +48,7 @@ func newGate(log *zap.Logger, cfg config) *gate {
 			http.Error(w, "Bad Gateway", http.StatusBadGateway)
 		},
 	}
-	return &gate{cfg: cfg, log: log, proxy: proxy}
+	return &gate{cfg: cfg, log: log, proxy: proxy, password: newPasswordChecker(cfg.PasswordHash)}
 }
 
 func (g *gate) mux() http.Handler {
@@ -77,16 +77,19 @@ func (g *gate) mux() http.Handler {
 // upstream or challenge for credentials.
 func (g *gate) handleProxy(w http.ResponseWriter, r *http.Request) {
 	if _, pass, ok := r.BasicAuth(); ok {
-		if g.verifyPassword(pass) {
+		switch g.password.check(r.Context(), pass) {
+		case passwordOK:
 			// The header carries the gate password, so the app (and anything
 			// that logs its requests) must never see it. Only this branch
 			// strips it: a cookie-authenticated request keeps any Authorization
 			// header that belongs to the app, e.g. a Bearer token.
 			r.Header.Del("Authorization")
 			g.proxy.ServeHTTP(w, r)
-			return
+		case checkerBusy:
+			tooManyAttempts(w)
+		default:
+			g.challengeBasicAuth(w)
 		}
-		g.challengeBasicAuth(w)
 		return
 	}
 
@@ -114,10 +117,13 @@ func (g *gate) challengeBasicAuth(w http.ResponseWriter) {
 	http.Error(w, "Unauthorized", http.StatusUnauthorized)
 }
 
-// verifyPassword checks the password only — any username is accepted
-// alongside it (see the config doc comment for why).
-func (g *gate) verifyPassword(pass string) bool {
-	return bcrypt.CompareHashAndPassword([]byte(g.cfg.PasswordHash), []byte(pass)) == nil
+// tooManyAttempts answers a password check that found no free slot: the gate
+// is busy with other checks, typically a flood of wrong passwords. Clients
+// that already passed (a session cookie or a remembered Basic auth password)
+// aren't affected.
+func tooManyAttempts(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "5")
+	http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
 }
 
 func (g *gate) handleLoginForm(w http.ResponseWriter, r *http.Request) {
@@ -133,13 +139,21 @@ func (g *gate) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	returnPath := safeReturnPath(r.PostForm.Get("return"))
 
-	// bcrypt.CompareHashAndPassword's own cost-driven work factor is the rate
-	// limit here (~100ms+ per attempt at cost 10) — see the plan's note on
-	// deliberately not adding a second, separate rate-limiting layer for v1.
-	if bcrypt.CompareHashAndPassword([]byte(g.cfg.PasswordHash), []byte(r.PostForm.Get("password"))) != nil {
+	// Any username is accepted alongside the password (see the config doc
+	// comment). The checker caps concurrent bcrypt comparisons; there is no
+	// per-client lockout, so wrong passwords can't lock anyone else out.
+	switch g.password.check(r.Context(), r.PostForm.Get("password")) {
+	case passwordWrong:
 		renderLoginPage(w, loginPageData{
 			ReturnPath:   returnPath,
 			ErrorMessage: "Incorrect password, please try again.",
+		})
+		return
+	case checkerBusy:
+		w.Header().Set("Retry-After", "5")
+		renderLoginPageStatus(w, http.StatusTooManyRequests, loginPageData{
+			ReturnPath:   returnPath,
+			ErrorMessage: "Too many login attempts right now. Please try again in a moment.",
 		})
 		return
 	}

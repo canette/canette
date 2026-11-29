@@ -11,9 +11,16 @@ export { AUTHGATE_SIDECAR_PORT }
 // user set a password that only its first 72 bytes actually protect against.
 const BCRYPT_MAX_BYTES = 72
 
+// The gate doesn't lock out wrong passwords (that would let anyone lock out
+// everyone else), so the password's length is what stops guessing.
+export const PASSWORD_GATE_MIN_LENGTH = 8
+
 function validatePassword(password: string): void {
   if (!password) {
     throw new ServiceError("Password is required", "VALIDATION_ERROR", 400)
+  }
+  if ([...password].length < PASSWORD_GATE_MIN_LENGTH) {
+    throw new ServiceError(`Password must be at least ${PASSWORD_GATE_MIN_LENGTH} characters`, "VALIDATION_ERROR", 400)
   }
   if (Buffer.byteLength(password, "utf8") > BCRYPT_MAX_BYTES) {
     throw new ServiceError(`Password must not exceed ${BCRYPT_MAX_BYTES} bytes`, "VALIDATION_ERROR", 400)

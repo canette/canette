@@ -80,20 +80,31 @@ describe("services/password-gate", () => {
 
   it("rejects enabling the gate on non-web apps", async () => {
     const privateApp = await makeApp("gate-private-app", "private")
-    await expect(enablePasswordGate(db, privateApp.id, "userId", { password: "b" })).rejects.toMatchObject({
+    await expect(enablePasswordGate(db, privateApp.id, "userId", { password: "long-enough" })).rejects.toMatchObject({
       code: "VALIDATION_ERROR",
       status: 422,
     })
 
     const cronApp = await makeApp("gate-cron-app", "cronjob")
-    await expect(enablePasswordGate(db, cronApp.id, "userId", { password: "b" })).rejects.toMatchObject({
+    await expect(enablePasswordGate(db, cronApp.id, "userId", { password: "long-enough" })).rejects.toMatchObject({
       status: 422,
     })
   })
 
-  it("rejects empty or overlong passwords", async () => {
+  it("rejects empty, short or overlong passwords", async () => {
     const app = await makeApp("gate-password-app")
     await expect(enablePasswordGate(db, app.id, "userId", { password: "" })).rejects.toThrow(ServiceError)
+    await expect(enablePasswordGate(db, app.id, "userId", { password: "seven77" })).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      message: "Password must be at least 8 characters",
+    })
+    // Counted in characters, not bytes: 8 multi-byte characters are enough.
+    await expect(
+      enablePasswordGate(db, app.id, "userId", { password: "ééééééé" })
+    ).rejects.toThrow(ServiceError)
+    await expect(
+      enablePasswordGate(db, app.id, "userId", { password: "éééééééé" })
+    ).resolves.toMatchObject({ enabled: true })
     await expect(
       enablePasswordGate(db, app.id, "userId", { password: "a".repeat(73) })
     ).rejects.toThrow(ServiceError)
@@ -139,7 +150,7 @@ describe("services/password-gate", () => {
       status: 404,
     })
     await expect(
-      enablePasswordGate(db, "does-not-exist", "userId", { password: "b" })
+      enablePasswordGate(db, "does-not-exist", "userId", { password: "long-enough" })
     ).rejects.toMatchObject({ status: 404 })
     await expect(disablePasswordGate(db, "does-not-exist", "userId")).rejects.toMatchObject({ status: 404 })
   })

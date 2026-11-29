@@ -106,6 +106,7 @@ export function PasswordGateManager({ appId }: { appId: string }) {
               <Label htmlFor="gate-password">Password</Label>
               <Input id="gate-password" type="password" value={password}
                 onChange={(e) => setPassword(e.target.value)} className="font-mono text-sm" />
+              <p className="text-xs text-muted-foreground">At least 8 characters. Longer is better: wrong guesses aren&apos;t locked out.</p>
             </div>
             {saveError && <FormError message={saveError} />}
             <div className="flex justify-end gap-2">
