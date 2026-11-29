@@ -385,20 +385,6 @@ func TestConfigUpstreamOrigin(t *testing.T) {
 	}
 }
 
-func TestVerifyPasswordIgnoresUsername(t *testing.T) {
-	hash, err := bcrypt.GenerateFromPassword([]byte(testPassword), bcrypt.DefaultCost)
-	if err != nil {
-		t.Fatalf("GenerateFromPassword: %v", err)
-	}
-	g := &gate{cfg: config{PasswordHash: string(hash)}}
-	if !g.verifyPassword(testPassword) {
-		t.Error("expected verifyPassword to accept the correct password")
-	}
-	if g.verifyPassword("wrong-password") {
-		t.Error("expected verifyPassword to reject an incorrect password")
-	}
-}
-
 func TestGate_BasicAuthAcceptsAnyUsername(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("upstream-ok"))

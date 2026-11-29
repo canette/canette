@@ -35,9 +35,13 @@ type loginPageData struct {
 }
 
 func renderLoginPage(w http.ResponseWriter, data loginPageData) {
+	renderLoginPageStatus(w, http.StatusOK, data)
+}
+
+func renderLoginPageStatus(w http.ResponseWriter, status int, data loginPageData) {
 	setGatePageHeaders(w)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(status)
 	_ = loginTemplate.Execute(w, data)
 }
 

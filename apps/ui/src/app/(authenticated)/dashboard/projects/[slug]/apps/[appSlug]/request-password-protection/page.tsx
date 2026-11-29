@@ -120,6 +120,7 @@ function RequestPasswordProtectionForm({ reason }: { reason: string }) {
                 </div>
                 <Input id="gate-password" type="password" autoComplete="new-password" value={password}
                   onChange={(e) => setPassword(e.target.value)} className="font-mono text-sm" />
+                <p className="text-xs text-muted-foreground">At least 8 characters. Longer is better: wrong guesses aren&apos;t locked out.</p>
               </div>
               {saveError && <FormError message={saveError} />}
               <div>

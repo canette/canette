@@ -348,7 +348,7 @@ describe("services/mcp runtime diagnostics", () => {
     })
 
     it("once protection is on, reports it and only links to settings to disable it", async () => {
-      await enablePasswordGate(db, appId, "userId", { password: "hunter2" })
+      await enablePasswordGate(db, appId, "userId", { password: "hunter22" })
 
       const app = JSON.parse(text(await handleTool("get_app", { app_id: appId }, "userId")))
       expect(app.passwordProtection).toEqual({ enabled: true })
