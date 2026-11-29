@@ -24,6 +24,7 @@ import (
 	"canette.dev/builder/internal/registry"
 	"canette.dev/builder/internal/scanner"
 	"canette.dev/builder/internal/store"
+	"canette.dev/lib/canetteyaml"
 	"canette.dev/lib/crypto"
 )
 
@@ -140,6 +141,28 @@ func pinnedRef(imageRef, digest string) string {
 func (b *Builder) logReplaced(ctx context.Context, log *zap.Logger, deploymentID, what string) {
 	log.Info(what + " cancelled: a newer deployment or a Stop replaced it")
 	_ = b.store.AppendLog(ctx, deploymentID, "stdout", "[canette] "+what+" cancelled: a newer deployment or a Stop replaced it")
+}
+
+// effectiveCanetteConfig merges the repository's canette.yaml over the app's
+// stored canette config (dep.CanetteConfig, read from the database, never from
+// the build pod) field by field, so a repo file that omits a field, such as the
+// security block, doesn't drop the stored value. It fails when the repo file
+// loosens hardened mode the stored config turns on, or the two can't be
+// combined.
+func effectiveCanetteConfig(dep store.PendingDeployment, repo string) (string, error) {
+	if err := canetteyaml.CheckSecurityOverride(dep.CanetteConfig, repo); err != nil {
+		return "", err
+	}
+	// Fails closed: falling back to either layer alone could drop settings,
+	// hardened mode among them, that the other one sets.
+	merged, err := canetteyaml.MergeConfig(dep.CanetteConfig, repo)
+	if err != nil {
+		return "", fmt.Errorf("could not combine the repository's canette.yaml with the app's canette config: %w", err)
+	}
+	if err := canetteyaml.CheckMergedSecurity(dep.CanetteConfig, merged); err != nil {
+		return "", err
+	}
+	return merged, nil
 }
 
 // New creates a Builder.
@@ -440,14 +463,21 @@ func (b *Builder) build(ctx context.Context, dep store.PendingDeployment) {
 		return
 	}
 
-	// 7. Store the repo's canette.yaml content if it was found during build.
-	// This lets the controller use it at deploy time (repo config wins over UI config).
+	// 7. Layer the repo's canette.yaml, if the build found one, over the
+	// app's stored canette config, for the controller to read at deploy time.
 	if capturedCanetteConfigB64 != "" {
 		decoded, decErr := base64Decode(capturedCanetteConfigB64)
 		if decErr != nil {
 			log.Warn("could not decode canette config from build logs", zap.Error(decErr))
-		} else if err := b.store.SetDeploymentCanetteConfig(ctx, dep.ID, string(decoded)); err != nil {
-			log.Warn("failed to store canette config", zap.Error(err))
+		} else {
+			effective, err := effectiveCanetteConfig(dep, string(decoded))
+			if err != nil {
+				lastErr = err
+				return
+			}
+			if err := b.store.SetDeploymentCanetteConfig(ctx, dep.ID, effective); err != nil {
+				log.Warn("failed to store canette config", zap.Error(err))
+			}
 		}
 	}
 

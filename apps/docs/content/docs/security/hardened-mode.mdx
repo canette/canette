@@ -52,6 +52,12 @@ security:
 
 An invalid `security` block (for example `user: 0`, a relative path, or `hardened: yes please`) **fails the deployment** with a message naming the field. canette never deploys the app without the hardening you asked for. The previous deployment keeps running.
 
+### Stored config and the repository's `canette.yaml`
+
+For a Git app, hardened mode can be set in the app's stored canette config (app settings, or `canette_config` over MCP), in the repository's `canette.yaml`, or in both. Either one can turn it on. A `canette.yaml` that has no `security` block, or leaves out a field, keeps what the stored config sets. `user` and `writable_paths` in the repository file win over the stored ones.
+
+The repository file can't loosen hardened mode that the stored config turns on. If it sets `hardened: false`, or sets `read_only_root_filesystem: false` when the stored config doesn't, **the deployment fails** with a message naming the field. Remove the field from `canette.yaml`, or turn hardened mode off in the stored config. Turning hardened mode off takes both: off in the stored config, and off or not set in `canette.yaml`.
+
 ### Writable directories
 
 Each entry in `writable_paths` becomes an empty directory, private to the pod (a Kubernetes `emptyDir`):

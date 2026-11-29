@@ -1,6 +1,7 @@
 package builder
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 
 	k8sjobs "canette.dev/builder/internal/k8s"
 	"canette.dev/builder/internal/scanner"
+	"canette.dev/builder/internal/store"
 )
 
 func newTestBuilder(imageRepo, registryAuthType string) *Builder {
@@ -92,4 +94,48 @@ func TestPinnedRef(t *testing.T) {
 			t.Errorf("pinnedRef(%q) = %q, want %q", in, got, want)
 		}
 	}
+}
+
+func TestEffectiveCanetteConfig(t *testing.T) {
+	newDep := func(stored string) store.PendingDeployment {
+		return store.PendingDeployment{ID: "dep-1", CanetteConfig: stored}
+	}
+
+	t.Run("keeps the stored security block", func(t *testing.T) {
+		got, err := effectiveCanetteConfig(newDep("security:\n  hardened: true\n"), "build:\n  dockerfile: Dockerfile\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(got, "hardened: true") || !strings.Contains(got, "dockerfile: Dockerfile") {
+			t.Errorf("merged config lost a layer:\n%s", got)
+		}
+	})
+
+	t.Run("a non-string key in the repo file doesn't drop hardening", func(t *testing.T) {
+		got, err := effectiveCanetteConfig(newDep("security:\n  hardened: true\n"), "1: x\nbuild:\n  dockerfile: Dockerfile\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(got, "hardened: true") {
+			t.Errorf("merged config lost hardened mode:\n%s", got)
+		}
+	})
+
+	t.Run("fails when the repo file turns hardened mode off", func(t *testing.T) {
+		_, err := effectiveCanetteConfig(newDep("security:\n  hardened: true\n"), "security:\n  hardened: false\n")
+		if err == nil || !strings.Contains(err.Error(), "security.hardened: false") {
+			t.Fatalf("err = %v, want the hardened mismatch", err)
+		}
+	})
+
+	t.Run("fails closed when the two can't be combined", func(t *testing.T) {
+		for _, tc := range []struct{ stored, repo string }{
+			{"- not a mapping\n", "replicas: 2\n"},
+			{"security:\n  hardened: true\n", "- not a mapping\n"},
+		} {
+			if _, err := effectiveCanetteConfig(newDep(tc.stored), tc.repo); err == nil {
+				t.Errorf("stored %q, repo %q: no error, want the deployment to fail", tc.stored, tc.repo)
+			}
+		}
+	})
 }

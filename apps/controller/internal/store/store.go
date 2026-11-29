@@ -184,8 +184,8 @@ func New(db *sql.DB, log *zap.Logger) *Store {
 
 // GetAppConfig builds the full app config for reconciliation.
 // Resource defaults, port, and env vars come from the deployment snapshot (captured at
-// trigger time). The canette.yaml in the repo (stored in CanetteConfig after the build)
-// overrides individual fields when present.
+// trigger time). CanetteConfig (the stored config, with the repo's canette.yaml
+// layered over it by the builder) overrides individual fields when present.
 func (s *Store) GetAppConfig(ctx context.Context, dep DeployingDeployment) (*AppConfig, error) {
 	snap := dep.snapshot
 
