@@ -33,15 +33,26 @@ export const auth = betterAuth({
     user: {
       create: {
         after: async (user) => {
-          // Promote the first registered user to admin.
-          // A single atomic UPDATE avoids the race condition of a SELECT COUNT
-          // followed by a separate insert — if two users sign up simultaneously,
-          // only the one whose UPDATE executes first will find no existing admin
-          // and be promoted; the other stays as developer.
-          await pool.query(
-            `UPDATE "user" SET role = 'admin' WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM "user" WHERE role = 'admin')`,
-            [user.id],
-          )
+          // Promote the first registered user to admin. The UPDATE alone
+          // doesn't stop two concurrent sign-ups from both being promoted:
+          // under READ COMMITTED they update different rows, and neither's
+          // NOT EXISTS sees the other's uncommitted promotion. The advisory
+          // lock serializes the check, so the second one sees the first admin.
+          const client = await pool.connect()
+          try {
+            await client.query("BEGIN")
+            await client.query("SELECT pg_advisory_xact_lock(hashtext('canette.first_admin'))")
+            await client.query(
+              `UPDATE "user" SET role = 'admin' WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM "user" WHERE role = 'admin')`,
+              [user.id],
+            )
+            await client.query("COMMIT")
+          } catch (err) {
+            await client.query("ROLLBACK").catch(() => {})
+            throw err
+          } finally {
+            client.release()
+          }
 
           // Auto-create a personal team for every new user.
           const teamId = crypto.randomUUID()
