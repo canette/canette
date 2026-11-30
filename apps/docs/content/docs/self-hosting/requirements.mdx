@@ -45,6 +45,19 @@ spec:
 
 This creates a Gateway named `traefik-gateway` in `kube-system`, so set `controller.gateway.name: traefik-gateway` in your canette values. The available listener keys depend on the Traefik chart version bundled with your k3s release. Verify with `kubectl -n kube-system get gateway traefik-gateway -o yaml` — the `websecure` listener should report `Programmed: True`.
 
+## Node requirements
+
+### Ubuntu 26.04 nodes
+
+Ubuntu 26.04 sets `kernel.apparmor_restrict_unprivileged_unconfined=1`. With it, containers run under a stacked AppArmor profile that blocks signals between the threads of one process. Images that drop root with `gosu`, such as the bundled Postgres, hang at startup: the pod stays Running but never Ready, logs nothing, and `helm install` times out. The kernel log shows `apparmor="DENIED" operation="signal"` for `comm="gosu"`.
+
+Turn the restriction off on each node, and keep it off across reboots:
+
+```bash
+sudo sysctl -w kernel.apparmor_restrict_unprivileged_unconfined=0
+echo 'kernel.apparmor_restrict_unprivileged_unconfined=0' | sudo tee /etc/sysctl.d/99-canette.conf
+```
+
 ## Node requirements for builds
 
 canette builds images using BuildKit. By default it runs in **rootless mode**, which requires user namespace support on each build node. If your nodes cannot meet these requirements, see [rooted mode](#rooted-mode-fallback) below.

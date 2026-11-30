@@ -267,6 +267,12 @@ if old_ca != str(ca_file):
 userns = pathlib.Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
 if userns.exists() and userns.read_text().strip() != "0":
     subprocess.run(["sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"], check=True)
+# Ubuntu 26.04 runs containers under a stacked AppArmor profile when this is on,
+# which blocks signals between the threads of one process: gosu in the Postgres
+# image spins forever on startup. See self-hosting/requirements.mdx.
+unconfined = pathlib.Path("/proc/sys/kernel/apparmor_restrict_unprivileged_unconfined")
+if unconfined.exists() and unconfined.read_text().strip() != "0":
+    subprocess.run(["sysctl", "-w", "kernel.apparmor_restrict_unprivileged_unconfined=0"], check=True)
 if restart:
     subprocess.run(["systemctl", "restart", "k3s"], check=True)
 '

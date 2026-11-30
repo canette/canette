@@ -31,3 +31,21 @@ kubectl -n canette-system patch deployment canette-builder --type=json \
 ```
 
 Replace `canette-system` with your release namespace. The patched Deployment restarts once. Later upgrades apply cleanly.
+
+## Install times out — Postgres never becomes Ready
+
+### Symptoms
+
+`helm install` or `helm upgrade` times out. The `postgres` pod is Running but never Ready and has no log output. On the node, the kernel log (`journalctl -k`) shows lines like:
+
+```
+apparmor="DENIED" operation="signal" profile="cri-containerd.apparmor.d" comm="gosu" ... peer="cri-containerd.apparmor.d//&unconfined"
+```
+
+### Cause
+
+The node runs Ubuntu 26.04, which sets `kernel.apparmor_restrict_unprivileged_unconfined=1`. The Postgres image switches from root to the `postgres` user with `gosu`, and AppArmor blocks the signals `gosu` sends between its own threads while doing so, so it never finishes.
+
+### Fix
+
+Set `kernel.apparmor_restrict_unprivileged_unconfined=0` on each node, as described in [Requirements](/docs/self-hosting/requirements#ubuntu-2604-nodes), then delete the `postgres` pod so it starts again.
