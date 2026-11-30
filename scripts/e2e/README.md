@@ -1,6 +1,6 @@
 # Local Canette end-to-end test
 
-This smoke test runs on macOS on Apple Silicon, and on ARM64 Linux in CI. Every backend installs the Helm chart from committed `HEAD`, builds a small app from an in-cluster Git fixture, and checks the node’s HTTPS registry pull and the app response through Traefik.
+This smoke test runs on macOS on Apple Silicon, and on ARM64 Linux in CI. Every backend installs the Helm chart from committed `HEAD`, builds a small app from an in-cluster Git fixture, and checks the node’s HTTPS registry pull and the app response through Traefik. On K3s (Lima and Linux), which enforces NetworkPolicy through its embedded kube-router, it also checks the build Job egress policy: a pod labelled like a build Job reaches the Git fixture, which the install allows with `buildkit.extraEgress`, but not a private pod address that an unlabelled pod can reach.
 
 - [Lima](#set-up-the-lima-vm) runs single-node K3s in a reusable VM.
 - [Linux K3s](#linux-k3s-and-ci) installs K3s on a disposable ARM64 Linux host. The on-demand CI workflow uses it.

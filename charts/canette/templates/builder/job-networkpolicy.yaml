@@ -1,0 +1,62 @@
+{{- if .Values.buildkit.restrictEgress }}
+# Network policy for build and scan Job pods in the build namespace (git-clone and
+# canette-build in build Jobs, Trivy in scan Jobs), all labelled
+# canette.dev/component: builder. The builder service runs in the release
+# namespace and isn't selected. git_url is user-controlled, so without this
+# a clone could reach cluster-internal services or cloud metadata.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: build-jobs
+  namespace: {{ include "canette.buildNamespace" . }}
+  labels:
+    app.kubernetes.io/name: build-jobs
+    {{- include "canette.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      canette.dev/component: builder
+  # Ingress is listed with no rules, so nothing can connect to these pods:
+  # they serve nothing, and their logs are read through the kubelet.
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    # DNS
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # buildkitd: canette-build submits the build here
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: buildkitd
+      ports:
+        - protocol: TCP
+          port: 1234
+    {{- if .Values.registry.enabled }}
+    # In-cluster registry: Trivy pulls the image it scans
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: registry
+      ports:
+        - protocol: TCP
+          port: 5000
+    {{- end }}
+    # Git hosts, an external registry and Trivy's vulnerability database on the
+    # public internet, plus buildkit.extraEgress
+    {{- include "canette.buildEgress" . | nindent 4 }}
+{{- end }}

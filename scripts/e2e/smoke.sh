@@ -70,6 +70,107 @@ run_canette_smoke() {
     install_canette
     create_git_fixture
     deploy_fixture_app
+    check_build_egress
+}
+
+# fixture_egress is the buildkit.extraEgress rule that lets build Jobs clone
+# from the in-cluster Git fixture: the documented recipe for a Git server in
+# the cluster. Without it the build-jobs NetworkPolicy blocks the clone.
+fixture_egress() {
+    jq -cn --arg ns "$namespace" '[{
+        to: [{namespaceSelector: {matchLabels: {"kubernetes.io/metadata.name": $ns}},
+              podSelector: {matchLabels: {app: "fixture-git"}}}],
+        ports: [{protocol: "TCP", port: 2222}]
+    }]'
+}
+
+# check_build_egress checks the build-jobs NetworkPolicy directly. A probe pod
+# labelled like a build Job reaches the Git fixture (allowed by
+# buildkit.extraEgress) but not a listener on a private pod address, which an
+# unlabelled probe does reach, so a block isn't mistaken for a broken target.
+# K3s enforces NetworkPolicy through its embedded kube-router.
+check_build_egress() {
+    stage=build-egress
+    if [[ "${network_policy_enforced:-true}" != true ]]; then
+        printf 'SKIP build Job egress check: this backend'"'"'s CNI may not enforce NetworkPolicy\n'
+        return
+    fi
+    step 'Checking the build Job egress policy'
+    local build_ns="$namespace-build" target="egress-target.$namespace.svc.cluster.local"
+    kube -n "$namespace" apply -f - >/dev/null <<YAML
+apiVersion: v1
+kind: Service
+metadata:
+  name: egress-target
+spec:
+  selector:
+    app: egress-target
+  ports:
+    - port: 8080
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: egress-target
+  labels:
+    app: egress-target
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: listen
+      image: alpine:3.23
+      command: [/bin/sh, -ec, 'apk add --no-cache netcat-openbsd >/dev/null; exec nc -lk 8080']
+      readinessProbe:
+        tcpSocket:
+          port: 8080
+YAML
+    kube -n "$namespace" wait --for=condition=Ready pod/egress-target --timeout=120s >/dev/null ||
+        die 'The egress test listener did not start.'
+
+    # probe <name> <builder label: true|false> prints "<host:port>=open|blocked" lines.
+    probe() {
+        local name="$1" labelled="$2" labels=''
+        [[ "$labelled" == true ]] && labels='canette.dev/component: builder'
+        kube -n "$build_ns" apply -f - >/dev/null <<YAML
+apiVersion: v1
+kind: Pod
+metadata:
+  name: $name
+  labels:
+    app: egress-probe
+    $labels
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  containers:
+    - name: probe
+      image: alpine:3.23
+      command:
+        - /bin/sh
+        - -c
+        - |
+          apk add --no-cache netcat-openbsd >/dev/null || exit 1
+          for t in $target:8080 fixture-git.$namespace.svc.cluster.local:2222; do
+            if nc -z -w 5 "\${t%:*}" "\${t##*:}"; then echo "\$t=open"; else echo "\$t=blocked"; fi
+          done
+YAML
+        kube -n "$build_ns" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/$name" --timeout=180s >/dev/null ||
+            die "The egress probe $name did not finish."
+        kube -n "$build_ns" logs "$name" | tee -a "$work/build-egress.log"
+        kube -n "$build_ns" delete pod "$name" --wait=false >/dev/null
+    }
+    local open_result builder_result
+    open_result="$(probe "egress-open-$run_id" false)"
+    builder_result="$(probe "egress-builder-$run_id" true)"
+    kube -n "$namespace" delete pod/egress-target service/egress-target --wait=false >/dev/null
+
+    [[ "$open_result" == *"$target:8080=open"* ]] ||
+        die 'An unlabelled pod in the build namespace could not reach the egress test listener.'
+    [[ "$builder_result" == *"$target:8080=blocked"* ]] ||
+        die 'A build Job pod reached a private pod address: the build-jobs NetworkPolicy is not enforced.'
+    [[ "$builder_result" == *"fixture-git.$namespace.svc.cluster.local:2222=open"* ]] ||
+        die 'A build Job pod could not reach the Git fixture allowed by buildkit.extraEgress.'
+    printf 'PASS build Job egress: private addresses blocked, buildkit.extraEgress allowed\n'
 }
 
 install_canette() {
@@ -85,6 +186,7 @@ install_canette() {
         --set-string "controller.gateway.namespace=$gateway_namespace" \
         --set-string "image.repo=$image_repo" --set-string "image.tag=$tag" \
         --set-string postgres.persistence.size=1Gi --set-string registry.persistence.size=2Gi \
+        --set-json "buildkit.extraEgress=$(fixture_egress)" \
         2>&1 | tee "$work/helm.log"
     kube -n "$namespace" wait '--for=jsonpath={.status.phase}=Bound' \
         pvc/postgres-data pvc/registry-data --timeout=60s
