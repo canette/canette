@@ -319,4 +319,6 @@ for image in "${images[@]}"; do
     fi
 done
 
+# Apple Container's bundled CNI isn't known to enforce NetworkPolicy.
+network_policy_enforced=false
 run_canette_smoke

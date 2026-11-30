@@ -85,9 +85,39 @@ If Railpack does not produce a working image for your project, add a `Dockerfile
 
 Build jobs have outbound internet access (required to fetch dependencies). During a build, the build process can make arbitrary outbound network requests — for example, to exfiltrate environment variables or source code, or to reach internal services on your network if your cluster does not enforce egress restrictions.
 
-With `buildkit.restrictEgress: true` (the default), a NetworkPolicy on `buildkitd`, where `RUN` steps execute, only allows DNS, the in-cluster registry and the public internet. Private ranges (RFC 1918 and `100.64.0.0/10`), link-local addresses (`169.254.0.0/16`, which includes cloud metadata endpoints such as `169.254.169.254`) and loopback are blocked. This needs a CNI that enforces NetworkPolicy.
+With `buildkit.restrictEgress: true` (the default), two NetworkPolicies in the build namespace limit where builds can connect. Private ranges (RFC 1918 and `100.64.0.0/10`), link-local addresses (`169.254.0.0/16`, which includes cloud metadata endpoints such as `169.254.169.254`) and loopback are blocked in both. This needs a CNI that enforces NetworkPolicy.
+
+- **`buildkitd`**, where `RUN` steps execute: DNS, the in-cluster registry and the public internet.
+- **Build and scan Job pods** (`git-clone`, `canette-build` and Trivy): DNS, `buildkitd`, the in-cluster registry and the public internet. Nothing can connect to them. The app's Git URL is chosen by the user, so without this a clone could be pointed at an internal service or the metadata endpoint.
 
 **Mitigation**: Keep `buildkit.restrictEgress` on, and protect node metadata at the provider as well: IMDSv2 with a hop limit of 1 on EKS, Workload Identity or metadata concealment on GKE. To narrow egress further, add your own network policies restricting the build namespace to only what is needed (package registries, your git host, your image registry).
+
+#### Reaching private Git servers, mirrors and registries
+
+A self-hosted GitHub, GitLab or Gitea, a package mirror (Artifactory, Nexus) or an image registry on a private address is blocked by these policies. Add it to `buildkit.extraEgress` instead of turning `restrictEgress` off, which would open every private range. The rules are added to both policies.
+
+NetworkPolicy can't match hostnames, so give the server's IP range. For something running in the cluster, use a namespace or pod selector, which keeps working when pod IPs change:
+
+```yaml
+buildkit:
+  extraEgress:
+    - to:
+        - ipBlock:
+            cidr: 10.20.0.5/32        # git.example.internal
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 22                    # SSH clones
+    - to:                             # Gitea in the cluster
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: gitea
+```
+
+This is separate from `GIT_CREDENTIAL_ALLOWED_ORIGINS`, which decides which hosts may receive a stored Git credential. A self-hosted Git server needs both: its hostname in the allowed origins, and its address in `extraEgress`. On EKS with ECR interface VPC endpoints, ECR resolves to private addresses: add the endpoints' subnet ranges too.
+
+A clone blocked by the policy fails in the `git-clone` step with a connection timeout.
 
 ### Image content
 
@@ -115,7 +145,7 @@ All builds share a single `buildkitd` daemon. Build cache is shared between buil
 | Concern | Recommendation |
 |---------|----------------|
 | Untrusted repositories | Review `canette.yaml` and `Dockerfile` before triggering a build |
-| Network exfiltration | Keep `buildkit.restrictEgress: true`, and add a `NetworkPolicy` restricting egress from `canette-build` further |
+| Network exfiltration | Keep `buildkit.restrictEgress: true`, add private hosts builds need to `buildkit.extraEgress`, and add a `NetworkPolicy` restricting egress from the build namespace further |
 | Cloud metadata access | Enforce IMDSv2 with hop limit 1 (EKS) or Workload Identity (GKE) on build nodes |
 | Vulnerable images | Enable scanning via `security.scan.enabled: "true"`; set `security.scan.mandatory: true` to block deployments |
 | Shared build cache | Use separate canette installations for trusted and untrusted workloads |

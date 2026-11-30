@@ -273,14 +273,35 @@ buildkit:
   # The in-cluster registry is added automatically when registry.enabled=true.
   # Format: "<host:port>": { http: true, insecure: true }
   registries: {}
-  # Restrict buildkit egress to internet-only by blocking RFC-1918, CGNAT,
-  # link-local (cloud metadata, 169.254.169.254) and loopback ranges.
-  # This prevents a compromised build from reaching cluster-internal services
-  # or node credentials, while still allowing package fetches from npm, PyPI,
-  # Docker Hub, etc.
-  # Set to false if builds need to reach private package mirrors or registries
-  # in RFC-1918 address space (e.g. an internal Artifactory or Nexus instance).
+  # Restrict build egress to internet-only by blocking RFC-1918, CGNAT,
+  # link-local (cloud metadata, 169.254.169.254) and loopback ranges, for
+  # buildkitd (where RUN steps execute) and for build and scan Job pods
+  # (git-clone, canette-build, Trivy). This prevents a compromised build, or a
+  # git_url pointing at an internal address, from reaching cluster-internal
+  # services or node credentials, while still allowing package fetches from
+  # npm, PyPI, Docker Hub, etc. Needs a CNI that enforces NetworkPolicy.
+  # To reach something on a private address, add it to extraEgress below
+  # rather than turning this off.
   restrictEgress: true
+  # Extra NetworkPolicy egress rules added to both build policies while
+  # restrictEgress is true: a self-hosted Git server, package mirror or
+  # registry on a private address. NetworkPolicy can't match hostnames, so
+  # give its IP range, or a namespace/pod selector for something in-cluster.
+  # GIT_CREDENTIAL_ALLOWED_ORIGINS (which hosts get a token) is separate.
+  # extraEgress:
+  #   - to:
+  #       - ipBlock:
+  #           cidr: 10.20.0.5/32     # git.example.internal
+  #     ports:
+  #       - protocol: TCP
+  #         port: 443
+  #       - protocol: TCP
+  #         port: 22
+  #   - to:                           # Gitea running in the cluster
+  #       - namespaceSelector:
+  #           matchLabels:
+  #             kubernetes.io/metadata.name: gitea
+  extraEgress: []
 
 # ---------------------------------------------------------------------------
 # Builder service
