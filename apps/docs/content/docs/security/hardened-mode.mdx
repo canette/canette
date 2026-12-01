@@ -148,21 +148,22 @@ The default `nginx` image also runs hardened on clusters that allow low ports (p
 
 ### PostgreSQL
 
-The official `postgres` image runs as any user when its data and socket directories are writable. Add a persistent volume at `/var/lib/postgresql/data` in the app's settings, then:
+The official `postgres` image runs as any user when its data and socket directories are writable. Add a persistent volume at `/data` in the app's settings (directory mounts under `/var` are [rejected](/docs/configuration/volumes#mount-path-rules)), then:
 
 ```yaml
 security:
   hardened: true
+  user: 999
   writable_paths: ["/tmp", "/var/run/postgresql"]
 env:
-  PGDATA: /var/lib/postgresql/data/pgdata
+  PGDATA: /data/pgdata
 ```
 
-`PGDATA` must be a subdirectory of the volume. PostgreSQL insists on owning its data directory, and the volume's top directory is owned by root.
+`PGDATA` must be a subdirectory of the volume. PostgreSQL insists on owning its data directory, and the volume's top directory is owned by root. `user: 999` is the image's own `postgres` user, which also works with a data directory that a root-started container created earlier. For a complete template, see [Databases](/docs/configuration/templates#databases).
 
 ### Redis
 
-The official `redis` image runs as any user. Add a persistent volume at `/data` in the app's settings, then:
+The official `redis` image runs as any user. Add a persistent volume at `/data` in the app's settings, then the following. For a complete template with a password, see [Databases](/docs/configuration/templates#databases).
 
 ```yaml
 security:

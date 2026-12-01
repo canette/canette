@@ -12,6 +12,7 @@ on:
       - packages/golib/**
       - tools/**
       - apps/docs/public/schema/**
+      - examples/**
   workflow_dispatch:
 
 permissions:

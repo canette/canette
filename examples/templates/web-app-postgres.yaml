@@ -1,0 +1,71 @@
+# yaml-language-server: $schema=https://canette.dev/schema/canette-template.json
+#
+# A web app built from Git, backed by a private, hardened PostgreSQL 16.
+#
+# Replace git_url with your repository. Before the first deploy:
+#   1. Add a Persistent Volume to the database app on its settings page:
+#      mount path /data, size e.g. 5Gi.
+#   2. Deploy the database first, then the web app.
+#
+# The password is entered twice in the wizard: once as POSTGRES_PASSWORD on
+# the database, and once inside DATABASE_URL on the web app. They must match.
+# A hex password (openssl rand -hex 24) needs no URL-escaping.
+#
+# The app should retry its database connection on startup: while the database
+# restarts, connections are refused for a few seconds.
+# See https://canette.dev/docs/configuration/templates#databases
+name: "Web app + PostgreSQL"
+description: "A web app built from Git and a private, hardened PostgreSQL 16. Add a persistent volume at /data to the database before the first deploy."
+
+apps:
+  - name: Web
+    slug: web
+    source_type: git
+    git_url: https://github.com/org/web
+    git_branch: main
+    port: 3000
+    env:
+      HOME: /tmp
+      # Not secret: the hostname of the database app, for logs and tools that
+      # take host and port separately.
+      DATABASE_HOST: "{{apps.db.slug}}"
+    secrets:
+      - name: DATABASE_URL
+        description: "postgres://app:<POSTGRES_PASSWORD>@<database slug>:5432/app, using the same password as the database"
+      - name: SESSION_SECRET
+        description: "Generate with: openssl rand -hex 32"
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    security:
+      hardened: true
+
+  - name: PostgreSQL
+    slug: db
+    source_type: image
+    image_url: postgres
+    image_tag: "16"
+    deployment_type: private
+    port: 5432
+    env:
+      POSTGRES_USER: app
+      POSTGRES_DB: app
+      PGDATA: /data/pgdata
+    secrets:
+      - name: POSTGRES_PASSWORD
+        description: "Generate with: openssl rand -hex 24, and use the same value in the web app's DATABASE_URL"
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+    security:
+      hardened: true
+      user: 999
+      writable_paths: ["/tmp", "/var/run/postgresql"]

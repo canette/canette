@@ -9,6 +9,7 @@ on:
       - apps/api/**
       - apps/docs/content/**
       - apps/docs/public/schema/**
+      - examples/**
       - packages/**
       - package.json
       - .github/workflows/build-ts.yaml
