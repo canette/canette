@@ -99,7 +99,7 @@ canette apps listen on `PORT` (3000 by default), so this only affects images wit
 - **Images that must start as root**, for example to install packages or to `chown` files at startup and then switch user. They fail with `Operation not permitted` or `permission denied` in the app logs.
 - **Images that listen on port 80**, such as the default `nginx` image, on clusters that keep low ports for root (`bind() to 0.0.0.0:80 failed (13: Permission denied)`, see [Use a port of 1024 or higher](#use-a-port-of-1024-or-higher)). Use an unprivileged variant that listens on a higher port, which works on every cluster.
 
-Many official images that start as root also support running as any user when their directories are writable, as PostgreSQL and Redis do in the examples below.
+Many official images that start as root also support running as any user when their directories are writable, as PostgreSQL, Valkey and Redis do in the examples below.
 
 ## Examples
 
@@ -161,9 +161,9 @@ env:
 
 `PGDATA` must be a subdirectory of the volume. PostgreSQL insists on owning its data directory, and the volume's top directory is owned by root. `user: 999` is the image's own `postgres` user, which also works with a data directory that a root-started container created earlier. For a complete template, see [Databases](/docs/configuration/templates#databases).
 
-### Redis
+### Valkey and Redis
 
-The official `redis` image runs as any user. Add a persistent volume at `/data` in the app's settings, then the following. For a complete template with a password, see [Databases](/docs/configuration/templates#databases).
+The official `valkey/valkey` and `redis` images run as any user. Add a persistent volume at `/data` in the app's settings, then the following. For a complete Valkey template with a password, see [Databases](/docs/configuration/templates#databases).
 
 ```yaml
 security:

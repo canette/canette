@@ -277,7 +277,7 @@ canette has no managed database service. A database runs as an app of its own: a
 | Template | What it creates | Volume to add |
 |----------|-----------------|---------------|
 | [`postgres.yaml`](https://github.com/canette/canette/blob/main/examples/templates/postgres.yaml) | Private PostgreSQL 16 in hardened mode | `/data`, e.g. `5Gi` |
-| [`redis.yaml`](https://github.com/canette/canette/blob/main/examples/templates/redis.yaml) | Private Redis 7 in hardened mode, with a password | `/data`, e.g. `1Gi` (optional for a pure cache) |
+| [`valkey.yaml`](https://github.com/canette/canette/blob/main/examples/templates/valkey.yaml) | Private [Valkey](https://valkey.io) 8 in hardened mode, with a password. Valkey is the BSD-licensed fork of Redis, and apps use it with their Redis client libraries | `/data`, e.g. `1Gi` (optional for a pure cache) |
 | [`web-app-postgres.yaml`](https://github.com/canette/canette/blob/main/examples/templates/web-app-postgres.yaml) | A web app built from Git plus the hardened PostgreSQL, wired together with a `DATABASE_URL` secret | `/data` on the database |
 
 The PostgreSQL template:
@@ -338,7 +338,7 @@ postgres://app:<POSTGRES_PASSWORD>@<database slug>:5432/app
 
 Templates can't share a secret between apps, so the wizard asks for the password twice: as `POSTGRES_PASSWORD` on the database and inside `DATABASE_URL` on the app. Use the same value in both. Generate it with `openssl rand -hex 24`: a hex password needs no URL-escaping. A password with characters such as `@`, `:` or `/` must be percent-encoded inside the URL.
 
-For Redis it's a `REDIS_URL` secret of the form `redis://:<REDIS_PASSWORD>@<cache slug>:6379`.
+For Valkey it's a `REDIS_URL` secret of the form `redis://:<VALKEY_PASSWORD>@<cache slug>:6379`.
 
 ### Startup order and readiness
 
@@ -360,7 +360,7 @@ canette doesn't back up app volumes. Choose one of these:
   kubectl exec -i -n <namespace> deploy/<database slug> -- psql -U app app < backup.sql
   ```
 
-  For Redis, `redis-cli -a "$REDIS_PASSWORD" SAVE` writes `/data/dump.rdb`, which Redis loads at startup.
+  For Valkey, `valkey-cli -a "$VALKEY_PASSWORD" SAVE` writes `/data/dump.rdb`, which Valkey loads at startup.
 
 Test a restore before you rely on a backup.
 
