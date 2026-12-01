@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import { db } from "../db/db"
 import { requireAuth } from "../middleware/require-auth"
 import type { AppEnv } from "../types"
-import { getDeploymentManifest, getScanSbom } from "../services/app-logs"
+import { getDeploymentManifest, getScanFindings, getScanSbom } from "../services/app-logs"
 
 export const appLogsRouter = new Hono<AppEnv>()
 
@@ -14,6 +14,14 @@ appLogsRouter.get("/deployments/:id/manifest", async (c) => {
   const manifest = await getDeploymentManifest(db, c.req.param("id"), session.user.id)
   if (manifest === null) return c.json({ error: "Not found", code: "NOT_FOUND" }, 404)
   return c.json({ manifest })
+})
+
+// GET /api/v1/deployments/:id/scan
+appLogsRouter.get("/deployments/:id/scan", async (c) => {
+  const session = c.get("session")
+  const findings = await getScanFindings(db, c.req.param("id"), session.user.id)
+  if (findings === null) return c.json({ error: "Not found", code: "NOT_FOUND" }, 404)
+  return c.json(findings)
 })
 
 // GET /api/v1/deployments/:id/sbom

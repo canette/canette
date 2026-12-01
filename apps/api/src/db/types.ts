@@ -202,6 +202,12 @@ export interface Database {
     created_at: string
   }
 
+  scan_findings: {
+    deployment_id: string
+    content: string
+    created_at: string
+  }
+
   queued_namespace_cleanups: {
     id: string
     project_id: string

@@ -482,6 +482,11 @@ security:
     # Only applies when mandatory: true.
     mandatory: false
     failSeverity: "HIGH"  # CRITICAL | HIGH | MEDIUM | LOW
+    # Judge only findings that have a fixed version. Findings without a fix
+    # (common in OS base images) are still listed on the deployment, but don't
+    # fail the scan, since nothing can be updated yet. Has no effect with ECR
+    # basic scanning, which reports no fixed versions (enhanced scanning does).
+    ignoreUnfixed: true
     # Generate a CycloneDX SBOM alongside vulnerability findings.
     # Requires a second trivy image pass — adds ~30–60 s to scan time. Default: false.
     sbomEnabled: false

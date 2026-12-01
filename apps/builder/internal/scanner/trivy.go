@@ -1,6 +1,8 @@
 package scanner
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -30,8 +32,7 @@ type TrivyProvider struct {
 	regAuthSecret string
 	insecure      bool // true when scanning from an HTTP (non-TLS) registry
 	sbomEnabled   bool
-	mandatory     bool
-	failSeverity  string
+	policy        Policy
 	logAppender   LogAppender
 	log           *zap.Logger
 }
@@ -52,8 +53,7 @@ func newTrivyProvider(cfg Config) *TrivyProvider {
 		regAuthSecret: cfg.RegAuthSecret,
 		insecure:      insecure,
 		sbomEnabled:   cfg.SBOMEnabled,
-		mandatory:     cfg.Mandatory,
-		failSeverity:  cfg.FailSeverity,
+		policy:        cfg.policy(),
 		logAppender:   cfg.LogAppender,
 		log:           log,
 	}
@@ -77,11 +77,11 @@ func (p *TrivyProvider) Scan(ctx context.Context, deploymentID, imageRef string)
 		return &ScanResult{Status: "error"}, fmt.Errorf("wait for trivy pod: %w", err)
 	}
 
-	var summary, sbomB64 string
+	var report, sbomB64 string
 	logDone := make(chan struct{})
 	go func() {
 		defer close(logDone)
-		p.streamLogs(ctx, log, deploymentID, podName, &summary, &sbomB64)
+		p.streamLogs(ctx, log, deploymentID, podName, &report, &sbomB64)
 	}()
 
 	succeeded, err := k8sjobs.WaitForJob(ctx, p.k8s, p.namespace, jobName, log)
@@ -93,23 +93,70 @@ func (p *TrivyProvider) Scan(ctx context.Context, deploymentID, imageRef string)
 		return &ScanResult{Status: "error"}, fmt.Errorf("trivy scan job failed")
 	}
 
-	sbom := decodeSBOM(sbomB64)
-	passed := p.scanPassed(log, summary)
-	status := "pass"
-	if !passed {
-		status = "fail"
+	if report == "" {
+		return &ScanResult{Status: "error"}, fmt.Errorf("trivy scan output had no findings report")
 	}
-	if summary == "" {
-		status = "error"
-		passed = false
+	findings, err := parseTrivyReport(report)
+	if err != nil {
+		return &ScanResult{Status: "error"}, err
 	}
+	return p.policy.result(findings, true, decodeSBOM(sbomB64))
+}
 
-	return &ScanResult{
-		Status:  status,
-		Summary: summary,
-		SBOM:    sbom,
-		Blocked: !passed && p.mandatory,
-	}, nil
+// trivyReport is the part of Trivy's JSON report canette reads.
+type trivyReport struct {
+	Results []struct {
+		Target          string `json:"Target"`
+		Class           string `json:"Class"`
+		Vulnerabilities []struct {
+			VulnerabilityID  string `json:"VulnerabilityID"`
+			PkgName          string `json:"PkgName"`
+			InstalledVersion string `json:"InstalledVersion"`
+			FixedVersion     string `json:"FixedVersion"`
+			Severity         string `json:"Severity"`
+			Title            string `json:"Title"`
+			PrimaryURL       string `json:"PrimaryURL"`
+		} `json:"Vulnerabilities"`
+	} `json:"Results"`
+}
+
+// parseTrivyReport decodes the CAN_SCAN_FINDINGS payload: Trivy's JSON
+// report, gzipped (or not) and base64-encoded.
+func parseTrivyReport(b64 string) ([]Finding, error) {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
+	if err != nil {
+		return nil, fmt.Errorf("decode trivy report: %w", err)
+	}
+	if len(raw) >= 2 && raw[0] == 0x1f && raw[1] == 0x8b {
+		zr, err := gzip.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			return nil, fmt.Errorf("decompress trivy report: %w", err)
+		}
+		if raw, err = io.ReadAll(io.LimitReader(zr, 256<<20)); err != nil {
+			return nil, fmt.Errorf("decompress trivy report: %w", err)
+		}
+	}
+	var rep trivyReport
+	if err := json.Unmarshal(raw, &rep); err != nil {
+		return nil, fmt.Errorf("parse trivy report: %w", err)
+	}
+	var out []Finding
+	for _, r := range rep.Results {
+		for _, v := range r.Vulnerabilities {
+			out = append(out, Finding{
+				ID:        v.VulnerabilityID,
+				Pkg:       v.PkgName,
+				Installed: v.InstalledVersion,
+				Fixed:     v.FixedVersion,
+				Severity:  v.Severity,
+				Title:     v.Title,
+				URL:       v.PrimaryURL,
+				Target:    r.Target,
+				Class:     r.Class,
+			})
+		}
+	}
+	return out, nil
 }
 
 // scanScriptTmpl is the Trivy container script template.
@@ -126,14 +173,8 @@ trivy image \
   --exit-code 0 \
   "${IMAGE_REF}" || { echo "[canette] trivy scan step failed"; exit 1; }
 %s
-CRITICAL=$(grep -c '"Severity": "CRITICAL"' /results/findings.json || true)
-HIGH=$(grep -c '"Severity": "HIGH"' /results/findings.json || true)
-MEDIUM=$(grep -c '"Severity": "MEDIUM"' /results/findings.json || true)
-LOW=$(grep -c '"Severity": "LOW"' /results/findings.json || true)
-UNKNOWN=$(grep -c '"Severity": "UNKNOWN"' /results/findings.json || true)
-
-echo "CAN_SCAN_SUMMARY={\"critical\":${CRITICAL},\"high\":${HIGH},\"medium\":${MEDIUM},\"low\":${LOW},\"unknown\":${UNKNOWN}}"
-echo "Scan complete: critical=${CRITICAL} high=${HIGH} medium=${MEDIUM} low=${LOW} unknown=${UNKNOWN}"
+REPORT_B64=$(gzip -c /results/findings.json | base64 | tr -d '\n')
+echo "CAN_SCAN_FINDINGS=${REPORT_B64}"
 %s`
 
 const sbomBlock = `
@@ -256,10 +297,10 @@ func (p *TrivyProvider) buildJob(deploymentID, imageRef, jobName string) *batchv
 	}
 }
 
-func (p *TrivyProvider) streamLogs(ctx context.Context, log *zap.Logger, deploymentID, podName string, summary, sbomB64 *string) {
+func (p *TrivyProvider) streamLogs(ctx context.Context, log *zap.Logger, deploymentID, podName string, report, sbomB64 *string) {
 	interceptors := map[string]*string{
-		"CAN_SCAN_SUMMARY=": summary,
-		"CAN_SCAN_SBOM=":    sbomB64,
+		"CAN_SCAN_FINDINGS=": report,
+		"CAN_SCAN_SBOM=":     sbomB64,
 	}
 	if err := p.streamContainerLogs(ctx, log, deploymentID, podName, "trivy", interceptors); err != nil {
 		log.Warn("scan log stream ended with error", zap.Error(err))
@@ -368,28 +409,6 @@ func (p *TrivyProvider) waitForPod(ctx context.Context, log *zap.Logger, jobName
 		time.Sleep(2 * time.Second)
 	}
 	return "", fmt.Errorf("scan pod for job %s did not appear within 2 minutes", jobName)
-}
-
-func (p *TrivyProvider) scanPassed(log *zap.Logger, summaryJSON string) bool {
-	if summaryJSON == "" {
-		return false
-	}
-	var counts map[string]int
-	if err := json.Unmarshal([]byte(summaryJSON), &counts); err != nil {
-		log.Warn("could not parse scan summary", zap.Error(err))
-		return false
-	}
-	order := []string{"critical", "high", "medium", "low"}
-	threshold := strings.ToLower(p.failSeverity)
-	for _, sev := range order {
-		if counts[sev] > 0 {
-			return false
-		}
-		if sev == threshold {
-			break
-		}
-	}
-	return true
 }
 
 func decodeSBOM(b64 string) string {

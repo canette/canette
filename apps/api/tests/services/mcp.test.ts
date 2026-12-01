@@ -1107,6 +1107,56 @@ describe("services/mcp runtime diagnostics", () => {
         expect(text(result)).toContain("No build logs found")
       })
     })
+
+    describe("get_scan_findings", () => {
+      let deploymentId: string
+
+      beforeAll(async () => {
+        deploymentId = await insertDeployment(depAppId, "live")
+        const summary = { critical: 1, high: 2, medium: 0, low: 0, unknown: 0, fixable: { critical: 1, high: 1, medium: 0, low: 0, unknown: 0 }, fixInfo: true, fixableOnly: true, threshold: "high", blocked: false }
+        await db.updateTable("deployments").set({ scan_status: "fail", scan_summary: JSON.stringify(summary) }).where("id", "=", deploymentId).execute()
+        await db.insertInto("scan_findings").values({
+          deployment_id: deploymentId,
+          created_at: new Date().toISOString(),
+          content: JSON.stringify({
+            total: 3, truncated: false, fixInfo: true,
+            findings: [
+              { id: "CVE-1", pkg: "libssl3", installed: "3.0.11", fixed: "3.0.13", severity: "critical", class: "os-pkgs" },
+              { id: "GHSA-1", pkg: "lodash", installed: "4.17.20", fixed: "4.17.21", severity: "high", class: "lang-pkgs" },
+              { id: "CVE-2", pkg: "libc6", installed: "2.36", severity: "high", class: "os-pkgs" },
+            ],
+          }),
+        }).execute()
+      })
+
+      const call = async (args: Record<string, unknown>, user = "userId") =>
+        JSON.parse(text(await handleTool("get_scan_findings", { deployment_id: deploymentId, ...args }, user)))
+
+      it("returns findings with the summary, filtered by class and fixability", async () => {
+        const all = await call({})
+        expect(all.summary.fixable.critical).toBe(1)
+        expect(all.findings.map((f: { id: string }) => f.id)).toEqual(["CVE-1", "GHSA-1", "CVE-2"])
+
+        const deps = await call({ class: "lang-pkgs" })
+        expect(deps.findings.map((f: { pkg: string }) => f.pkg)).toEqual(["lodash"])
+
+        const fixable = await call({ class: "os-pkgs", fixable_only: true })
+        expect(fixable.matching).toBe(1)
+        expect(fixable.findings[0].fixed).toBe("3.0.13")
+
+        expect((await call({ limit: 1 })).findings).toHaveLength(1)
+      })
+
+      it("rejects bad arguments and other teams, and explains a deployment without findings", async () => {
+        expect((await call({ class: "secrets" })).code).toBe("VALIDATION_ERROR")
+        expect((await call({ limit: 0 })).code).toBe("VALIDATION_ERROR")
+        expect((await call({}, "outsiderId")).code).toBe("NOT_FOUND")
+
+        const unscanned = await insertDeployment(depAppId, "live")
+        const result = JSON.parse(text(await handleTool("get_scan_findings", { deployment_id: unscanned }, "userId")))
+        expect(result.message).toContain("not scanned")
+      })
+    })
   })
 
   describe("webhooks", () => {

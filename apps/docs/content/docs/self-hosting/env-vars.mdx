@@ -45,6 +45,7 @@ Each canette service is a single binary or container. All configuration is provi
 | `SCAN_ENABLED` | no | Mirrors the builder value — displayed in the admin UI. |
 | `SCAN_MANDATORY` | no | Mirrors the builder value — displayed in the admin UI. |
 | `SCAN_FAIL_SEVERITY` | no | Mirrors the builder value — displayed in the admin UI. |
+| `SCAN_IGNORE_UNFIXED` | no | Mirrors the builder value — displayed in the admin UI. |
 | `DISABLE_EMAIL_SIGNUP` | no | Set to `true` to prevent new users from signing up via email. Default: `false`. |
 | `RUN_MIGRATIONS` | no | Set to `false` to skip running database migrations at startup. Default: `true`. |
 
@@ -64,6 +65,7 @@ Each canette service is a single binary or container. All configuration is provi
 | `SCAN_ENABLED` | no | `true` or `false`. Leave empty (default) for provider-aware defaults: ECR scanning is enabled, Trivy scanning is disabled. |
 | `SCAN_MANDATORY` | no | Set to `true` to block deployments when the scan finds issues at or above `SCAN_FAIL_SEVERITY`. Default: `false`. |
 | `SCAN_FAIL_SEVERITY` | no | Severity threshold for mandatory scans: `CRITICAL`, `HIGH`, `MEDIUM`, or `LOW`. Default: `HIGH`. |
+| `SCAN_IGNORE_UNFIXED` | no | `true` (default) judges only findings that have a fixed version; findings without a fix are still stored and shown. Set to `false` to count every finding. Has no effect with ECR basic scanning, which reports no fixed versions. |
 | `SCAN_SBOM_ENABLED` | no | Set to `true` to generate a CycloneDX SBOM alongside vulnerability findings. Requires a second Trivy pass (~30–60 s extra). Default: `false`. |
 | `TRIVY_IMAGE` | no | Trivy image used when `SCAN_PROVIDER=trivy`. Default: `aquasec/trivy:0.70.0`. |
 | `POLL_INTERVAL` | no | How often to poll for pending builds. Default: `5s`. |

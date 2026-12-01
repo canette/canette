@@ -9,7 +9,8 @@ import {
   redeployDeployment,
   stopApp,
 } from "../../deployments"
-import { arg, argInt } from "../args"
+import { getScanFindings } from "../../app-logs"
+import { arg, argBool, argInt } from "../args"
 import { defineTool, err, notFound, ok } from "../tool"
 import type { BuildLog } from "@canette/types"
 
@@ -17,6 +18,8 @@ const DEFAULT_BUILD_LOG_LINES = 200
 const MAX_BUILD_LOG_LINES = 2000
 const DEFAULT_DEPLOYMENTS = 10
 const MAX_DEPLOYMENTS = 100
+const DEFAULT_SCAN_FINDINGS = 50
+const MAX_SCAN_FINDINGS = 500
 
 export const deploymentTools = [
   defineTool({
@@ -103,6 +106,48 @@ export const deploymentTools = [
       if (!logs.total) return ok({ message: "No build logs found (image-based deployments skip the build stage)" })
       if (!logs.items.length) return err(`offset ${offset} is past the start of the log, which has ${logs.total} lines`)
       return { content: [{ type: "text", text: buildLogText(logs.items, logs.total, offset) }] }
+    },
+  }),
+  defineTool({
+    name: "get_scan_findings",
+    description: `List the vulnerabilities the image scan found in a deployment's image, most severe first, fixable first (${DEFAULT_SCAN_FINDINGS} by default). Each finding names the package, the installed version and, when one exists, the fixed version. class 'lang-pkgs' is an application dependency: bump it in the repository's lockfile or manifest to the fixed version and trigger_deployment. class 'os-pkgs' is a package of the base image's OS: a rebuild picks up a patched base image once one is published, or the Dockerfile can pin a newer base. Findings without a fixed version have no fix yet. Use this when get_deployment shows scanStatus 'fail'.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        deployment_id: { type: "string", description: "Deployment ID" },
+        class: { type: "string", enum: ["lang-pkgs", "os-pkgs"], description: "Only application dependencies (lang-pkgs) or only base-image OS packages (os-pkgs)" },
+        fixable_only: { type: "boolean", description: "Only findings that have a fixed version (default false)" },
+        limit: { type: "number", description: `How many findings to return (default ${DEFAULT_SCAN_FINDINGS}, max ${MAX_SCAN_FINDINGS})` },
+      },
+      required: ["deployment_id"],
+    },
+    handler: async (args, userId) => {
+      const deploymentId = arg(args, "deployment_id")
+      if (!deploymentId) return err("deployment_id is required")
+      const cls = arg(args, "class")
+      if (cls !== undefined && cls !== "lang-pkgs" && cls !== "os-pkgs") return err("class must be 'lang-pkgs' or 'os-pkgs'")
+      const limit = argInt(args, "limit") ?? DEFAULT_SCAN_FINDINGS
+      if (!(limit >= 1)) return err("limit must be a positive integer")
+      const scan = await getScanFindings(db, deploymentId, userId)
+      if (!scan) {
+        const deployment = await getDeploymentById(db, deploymentId, userId)
+        if (!deployment) return notFound("Deployment not found or access denied")
+        return ok({ message: deployment.scanStatus
+          ? `No stored findings for this deployment (scan status: ${deployment.scanStatus}). Scans that errored, and scans from before canette stored findings, have none; the build log has the scan output.`
+          : "This deployment was not scanned." })
+      }
+      let findings = scan.findings
+      if (cls) findings = findings.filter((f) => f.class === cls)
+      if (argBool(args, "fixable_only")) findings = findings.filter((f) => !!f.fixed)
+      return ok({
+        summary: scan.summary,
+        fixInfo: scan.fixInfo,
+        ...(scan.fixInfo ? {} : { note: "This scanner reports no fixed versions (ECR basic scanning covers OS packages only)." }),
+        total: scan.total,
+        ...(scan.truncated ? { truncated: `Only the ${scan.findings.length} most severe findings were stored.` } : {}),
+        matching: findings.length,
+        findings: findings.slice(0, Math.min(limit, MAX_SCAN_FINDINGS)),
+      })
     },
   }),
   defineTool({

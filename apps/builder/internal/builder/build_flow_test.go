@@ -81,7 +81,7 @@ func (f *fakeStore) GetGitCredential(_ context.Context, _ string) (*store.GitCre
 func (f *fakeStore) SetDeploymentCanetteConfig(_ context.Context, _, _ string) error { return nil }
 func (f *fakeStore) UpdateCommitSha(_ context.Context, _, _ string) error            { return nil }
 func (f *fakeStore) MarkScanning(_ context.Context, _, _ string) error               { return nil }
-func (f *fakeStore) SetScanResults(_ context.Context, _, _, _, _ string) error       { return nil }
+func (f *fakeStore) SetScanResults(_ context.Context, _, _, _, _, _ string) error    { return nil }
 func (f *fakeStore) MarkDeploying(_ context.Context, id, _ string) error {
 	f.markedDeploy = append(f.markedDeploy, id)
 	return nil

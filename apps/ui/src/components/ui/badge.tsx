@@ -14,6 +14,7 @@ const badgeVariants = cva(
         muted: "border-transparent bg-muted text-muted-foreground",
         live: "border-transparent bg-success-soft text-success-text",
         building: "border-transparent bg-warning-soft text-warning-text",
+        warning: "border-transparent bg-warning-soft text-warning-text",
         deploying: "border-transparent bg-info-soft text-info-text",
         failed: "border-transparent bg-destructive-soft text-destructive-text",
         pending: "border-transparent bg-muted text-tertiary",
