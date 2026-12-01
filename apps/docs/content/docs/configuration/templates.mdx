@@ -366,4 +366,4 @@ Test a restore before you rely on a backup.
 
 ### Ubuntu 26.04 nodes
 
-On Ubuntu 26.04 nodes, a `postgres` or `redis` container that starts as root hangs at startup because of an AppArmor restriction on `gosu`, which the images use to drop root. The hardened templates start as a non-root user and don't use `gosu`. If you run a database without hardened mode on such nodes, see [Ubuntu 26.04 nodes](/docs/self-hosting/requirements#ubuntu-2604-nodes).
+On Ubuntu 26.04 nodes, AppArmor can block signals between processes inside a container, and PostgreSQL doesn't start, hardened or not. Without hardened mode the image hangs in `gosu` with no log output. In hardened mode it gets past that, but PostgreSQL can't signal its own processes: the logs show `could not signal for checkpoint: Permission denied`, and clients get `the database system is in recovery mode` indefinitely. The cluster admin has to turn the restriction off on the nodes, see [Ubuntu 26.04 nodes](/docs/self-hosting/requirements#ubuntu-2604-nodes).
