@@ -236,8 +236,16 @@ CMD ["httpd", "-f", "-p", "8080", "-h", "/www"]
 DOCKERFILE
     fi
     printf '%s\n' "$marker" >"$work/fixture/index.html"
+    # A readiness probe, so a fixture that doesn't serve fails the rollout
+    # instead of going live and crash-looping.
+    cat >"$work/fixture/canette.yaml" <<'YAML'
+healthcheck:
+  path: /
+  initial_delay: 1
+  period: 2
+YAML
     git -C "$work/fixture" init -q -b main
-    git -C "$work/fixture" add Dockerfile index.html
+    git -C "$work/fixture" add Dockerfile index.html canette.yaml
     git -C "$work/fixture" -c user.name='Canette E2E' -c user.email=fixture@example.test \
         -c commit.gpgsign=false commit -qm "Canette E2E fixture $run_id"
     fixture_sha="$(git -C "$work/fixture" rev-parse HEAD)"
