@@ -70,7 +70,18 @@ run_canette_smoke() {
     install_canette
     create_git_fixture
     deploy_fixture_app
+    if "${scan:-false}"; then
+        check_scan_results
+    fi
     check_build_egress
+}
+
+# scan_values enables Trivy scanning for --scan. Not mandatory, so the
+# deployment goes live whatever the scan finds.
+scan_values() {
+    if "${scan:-false}"; then
+        printf '%s\n' --set-string security.scan.provider=trivy --set-string security.scan.enabled=true
+    fi
 }
 
 # fixture_egress is the buildkit.extraEgress rule that lets build Jobs clone
@@ -187,6 +198,7 @@ install_canette() {
         --set-string "image.repo=$image_repo" --set-string "image.tag=$tag" \
         --set-string postgres.persistence.size=1Gi --set-string registry.persistence.size=2Gi \
         --set-json "buildkit.extraEgress=$(fixture_egress)" \
+        $(scan_values) \
         2>&1 | tee "$work/helm.log"
     kube -n "$namespace" wait '--for=jsonpath={.status.phase}=Bound' \
         pvc/postgres-data pvc/registry-data --timeout=60s
@@ -203,12 +215,24 @@ create_git_fixture() {
     stage=git-fixture
     step 'Creating a local Git repository and SSH service'
     mkdir "$work/fixture"
-    cat >"$work/fixture/Dockerfile" <<'DOCKERFILE'
+    if "${scan:-false}"; then
+        # An old Alpine release has OS-package vulnerabilities with fixes
+        # published since, so the scan has findings to store.
+        cat >"$work/fixture/Dockerfile" <<'DOCKERFILE'
+FROM alpine:3.19.0
+COPY --from=busybox:1.37.0-musl /bin/busybox /bin/bb
+COPY index.html /www/index.html
+EXPOSE 8080
+CMD ["/bin/bb", "httpd", "-f", "-p", "8080", "-h", "/www"]
+DOCKERFILE
+    else
+        cat >"$work/fixture/Dockerfile" <<'DOCKERFILE'
 FROM busybox:1.37.0
 COPY index.html /www/index.html
 EXPOSE 8080
 CMD ["httpd", "-f", "-p", "8080", "-h", "/www"]
 DOCKERFILE
+    fi
     printf '%s\n' "$marker" >"$work/fixture/index.html"
     git -C "$work/fixture" init -q -b main
     git -C "$work/fixture" add Dockerfile index.html
@@ -317,7 +341,9 @@ deploy_fixture_app() {
 
     stage=deployment
     step "Waiting for deployment $deployment_id"
-    deadline=$((SECONDS + 420))
+    local wait_minutes=7
+    "${scan:-false}" && wait_minutes=17
+    deadline=$((SECONDS + wait_minutes * 60))
     previous=''
     while (( SECONDS < deadline )); do
         api GET "/api/v1/apps/$app_id/deployments" |
@@ -333,7 +359,7 @@ deploy_fixture_app() {
         esac
         sleep 3
     done
-    [[ "$previous" == live ]] || die 'Deployment did not reach live within seven minutes.'
+    [[ "$previous" == live ]] || die "Deployment did not reach live within $wait_minutes minutes."
     digest="$(jq -er --arg sha "$fixture_sha" '
         select(.commitSha == $sha) | .imageDigest | select(test("^sha256:[a-f0-9]{64}$"))
     ' "$work/deployment.json")" || die 'The deployment did not report the fixture commit and a built image digest.'
@@ -362,6 +388,31 @@ deploy_fixture_app() {
     }
     retry 60 fixture_responds || die "HTTPS response never matched the fixture at $live_url."
     printf '\nPASS %s deployed fixture %s at %s\n' "$sha" "$fixture_sha" "$live_url"
+}
+
+# check_scan_results checks that the fixture's scan stored a verdict and
+# findings: the old Alpine base has OS-package vulnerabilities with fixes.
+check_scan_results() {
+    stage=scan
+    step 'Checking the stored image scan results'
+    local scan_status
+    scan_status="$(jq -r '.scanStatus // ""' "$work/deployment.json")"
+    case "$scan_status" in
+        pass|fail) ;;
+        error) die 'The image scan errored. The build log has the Trivy output.' ;;
+        *) die "The deployment has no scan result (scanStatus: ${scan_status:-none})." ;;
+    esac
+    jq -e '.scanSummary | .fixInfo == true and (.fixable | type == "object") and (.threshold | type == "string")' \
+        "$work/deployment.json" >/dev/null || die 'The scan summary lacks fixable counts.'
+    api GET "/api/v1/deployments/$deployment_id/scan" >"$work/scan.json" ||
+        die 'The API did not return the stored scan findings.'
+    jq -e '
+        .fixInfo == true and .total > 0 and (.findings | length > 0)
+        and any(.findings[]; .class == "os-pkgs" and (.fixed // "") != "" and (.id | length > 0) and (.pkg | length > 0))
+    ' "$work/scan.json" >/dev/null ||
+        die 'The stored findings do not include a fixable OS-package vulnerability from the Alpine base.'
+    printf 'PASS image scan: %s, %s\n' "$scan_status" "$(jq -r '
+        "\(.total) findings, \([.findings[] | select((.fixed // "") != "")] | length) fixable"' "$work/scan.json")"
 }
 
 # run_lifecycle_tests runs the Go lifecycle scenarios (tests/lifecycle) against
