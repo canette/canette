@@ -218,12 +218,14 @@ create_git_fixture() {
     if "${scan:-false}"; then
         # An old Alpine release has OS-package vulnerabilities with fixes
         # published since, so the scan has findings to store.
+        # Alpine's busybox has no httpd, so take the busybox image's. It must
+        # keep the name busybox: busybox picks the applet from its own name.
         cat >"$work/fixture/Dockerfile" <<'DOCKERFILE'
 FROM alpine:3.19.0
-COPY --from=busybox:1.37.0-musl /bin/busybox /bin/bb
+COPY --from=busybox:1.37.0-musl /bin/busybox /usr/local/bin/busybox
 COPY index.html /www/index.html
 EXPOSE 8080
-CMD ["/bin/bb", "httpd", "-f", "-p", "8080", "-h", "/www"]
+CMD ["/usr/local/bin/busybox", "httpd", "-f", "-p", "8080", "-h", "/www"]
 DOCKERFILE
     else
         cat >"$work/fixture/Dockerfile" <<'DOCKERFILE'
