@@ -1,0 +1,51 @@
+import { describe, expect, it } from "bun:test"
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import { load } from "js-yaml"
+import { parseTemplate } from "../../src/services/templates"
+import { validateCanetteConfigYaml } from "../../src/services/canette-config"
+
+// The example templates in examples/templates/ are linked from the docs for
+// people to paste into the wizard, so they must keep parsing.
+// apps/controller/internal/config/examples_test.go checks their security blocks.
+const EXAMPLES_DIR = join(import.meta.dir, "../../../../examples/templates")
+const files = readdirSync(EXAMPLES_DIR).filter((f) => f.endsWith(".yaml"))
+
+describe("examples/templates", () => {
+  it("has examples", () => {
+    expect(files.length).toBeGreaterThan(0)
+  })
+
+  for (const file of files) {
+    describe(file, () => {
+      const yaml = readFileSync(join(EXAMPLES_DIR, file), "utf8")
+
+      it("parses as a template, with a valid canette config per app", async () => {
+        const template = await parseTemplate({ yaml })
+        for (const app of template.apps) {
+          if (app.canetteConfig) expect(() => validateCanetteConfigYaml(app.canetteConfig!)).not.toThrow()
+        }
+      })
+
+      it("only references apps in the template", async () => {
+        const template = await parseTemplate({ yaml })
+        const slugs = new Set(template.apps.map((a) => a.slug))
+        for (const app of template.apps) {
+          for (const value of Object.values(app.env ?? {})) {
+            for (const [, ref] of String(value).matchAll(/\{\{apps\.([^.}]+)\.slug\}\}/g)) {
+              expect(slugs.has(ref!)).toBe(true)
+            }
+          }
+        }
+      })
+
+      it("runs every app in hardened mode", async () => {
+        const template = await parseTemplate({ yaml })
+        for (const app of template.apps) {
+          const config = load(app.canetteConfig ?? "") as { security?: { hardened?: boolean } } | undefined
+          expect(config?.security?.hardened).toBe(true)
+        }
+      })
+    })
+  }
+})

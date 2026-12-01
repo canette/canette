@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=https://canette.dev/schema/canette-template.json
+#
+# Private PostgreSQL 16 in hardened mode.
+#
+# Before the first deploy, add a Persistent Volume to the app on its settings
+# page: mount path /data, size e.g. 5Gi. Without it the data is lost on every
+# restart. Directory mounts under /var are rejected, so the data lives at
+# /data/pgdata (PGDATA must be a subdirectory of the volume, because
+# PostgreSQL insists on owning its data directory).
+#
+# Other apps in the project connect with a DATABASE_URL secret of the form
+#   postgres://app:<POSTGRES_PASSWORD>@<db slug>:5432/app
+# See https://canette.dev/docs/configuration/templates#databases
+name: "PostgreSQL (hardened)"
+description: "Private PostgreSQL 16 in hardened mode. Add a persistent volume at /data before the first deploy."
+
+apps:
+  - name: PostgreSQL
+    slug: db
+    source_type: image
+    image_url: postgres
+    image_tag: "16"
+    deployment_type: private
+    port: 5432
+    env:
+      POSTGRES_USER: app
+      POSTGRES_DB: app
+      PGDATA: /data/pgdata
+    secrets:
+      - name: POSTGRES_PASSWORD
+        description: "Generate with: openssl rand -hex 24 (hex needs no URL-escaping in DATABASE_URL)"
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+    security:
+      hardened: true
+      # The image's own postgres user. Also works on a data directory that a
+      # root-started postgres container created earlier.
+      user: 999
+      writable_paths: ["/tmp", "/var/run/postgresql"]

@@ -3,13 +3,13 @@ title: Templates
 description: Use a canette-template.yaml file to create one or more apps at once from a single file.
 ---
 
-A **template** is a YAML file that describes one or more apps to create in a project. It is the fastest way to get a full stack running — paste the file or give canette a URL, review the settings in the wizard, and all apps are created in one go.
+A **template** is a YAML file that describes one or more apps to create in a project. It is the fastest way to get a full stack running — paste the file, review the settings in the wizard, and all apps are created in one go.
 
 ## Loading a template
 
 1. Open a project in the dashboard.
 2. Click **From template** next to the **New app** button.
-3. Paste the YAML directly, or enter a public URL (e.g. a raw GitHub link). The file is fetched server-side.
+3. Paste the template's YAML. To use one of the [database templates](#databases), copy it from the repository first.
 4. Step through the wizard — one screen per app — to review or adjust any field.
 5. Click **Create _N_ apps** on the summary screen.
 
@@ -97,7 +97,7 @@ The wizard shows a live preview of the resolved value as you type. At creation t
 
 ### Minimal — single Git app
 
-The simplest possible template. Good for sharing a repo with a one-click deploy link.
+The simplest possible template.
 
 ```yaml
 name: "Hello World"
@@ -154,58 +154,13 @@ apps:
 
 ---
 
-### Node.js API + Postgres
-
-A two-app stack where the API connects to the database over the cluster-internal hostname.
-
-```yaml
-name: "Node API + Postgres"
-description: "Express API backed by a Postgres database"
-
-apps:
-  - name: API
-    slug: api
-    source_type: git
-    git_url: https://github.com/org/api
-    git_branch: main
-    port: 3000
-    env:
-      DATABASE_URL: "postgresql://app:{{apps.db.slug}}@{{apps.db.slug}}:5432/app"
-      NODE_ENV: production
-    secrets:
-      - name: SESSION_SECRET
-        description: "A 32-character random string — run: openssl rand -hex 16"
-
-  - name: Postgres
-    slug: db
-    source_type: image
-    deployment_type: private   # no public URL — only reachable inside the cluster
-    image_url: postgres
-    image_tag: "16"
-    port: 5432
-    secrets:
-      - name: POSTGRES_PASSWORD
-        description: "Choose a strong password — must match DATABASE_URL above"
-    resources:
-      requests:
-        cpu: 100m
-        memory: 256Mi
-      limits:
-        cpu: 500m
-        memory: 512Mi
-```
-
-> The `{{apps.db.slug}}` references in `DATABASE_URL` are resolved to the slug you confirm for the Postgres app in the wizard. The Postgres app uses `deployment_type: private` so it has no public URL and is only accessible from other apps inside the cluster.
-
----
-
 ### Full-stack with resource limits and health checks
 
-Demonstrates most template fields at once, including a `cronjob` app alongside the always-on ones.
+Demonstrates most template fields at once, including a `cronjob` app alongside the always-on ones. Connection strings that contain a password are secrets, never `env`. The database is the hardened PostgreSQL from [Databases](#databases) below and needs its volume added before the first deploy.
 
 ```yaml
 name: "Full-stack starter"
-description: "Next.js frontend, Go API, and Postgres"
+description: "Next.js frontend, Go API, and PostgreSQL. Add a persistent volume at /data to the database before the first deploy."
 
 apps:
   - name: Frontend
@@ -216,6 +171,7 @@ apps:
     port: 3000
     env:
       NEXT_PUBLIC_API_URL: "http://{{apps.api.slug}}:4000"
+      HOME: /tmp
     resources:
       requests:
         cpu: 100m
@@ -228,6 +184,9 @@ apps:
       port: 3000
       initial_delay: 15
       period: 30
+    security:
+      hardened: true
+      writable_paths: ["/tmp", "/app/.next/cache"]
 
   - name: API
     slug: api
@@ -236,11 +195,13 @@ apps:
     git_branch: main
     port: 4000
     env:
-      DATABASE_URL: "postgresql://app:secret@{{apps.db.slug}}:5432/app"
       ENVIRONMENT: production
+      HOME: /tmp
     secrets:
-      - JWT_SECRET
-      - DATABASE_PASSWORD
+      - name: DATABASE_URL
+        description: "postgres://app:<POSTGRES_PASSWORD>@<database slug>:5432/app, using the same password as the database"
+      - name: JWT_SECRET
+        description: "Generate with: openssl rand -hex 32"
     resources:
       requests:
         cpu: 100m
@@ -253,16 +214,23 @@ apps:
       port: 4000
       initial_delay: 10
       period: 15
+    security:
+      hardened: true
 
-  - name: Postgres
+  - name: PostgreSQL
     slug: db
     source_type: image
     deployment_type: private
     image_url: postgres
     image_tag: "16"
     port: 5432
+    env:
+      POSTGRES_USER: app
+      POSTGRES_DB: app
+      PGDATA: /data/pgdata
     secrets:
-      - POSTGRES_PASSWORD
+      - name: POSTGRES_PASSWORD
+        description: "Generate with: openssl rand -hex 24, and use the same value in DATABASE_URL"
     resources:
       requests:
         cpu: 100m
@@ -270,6 +238,10 @@ apps:
       limits:
         cpu: 500m
         memory: 1Gi
+    security:
+      hardened: true
+      user: 999
+      writable_paths: ["/tmp", "/var/run/postgresql"]
 
   - name: DB Backup
     slug: db-backup
@@ -279,8 +251,10 @@ apps:
     deployment_type: cronjob
     schedule: "0 3 * * *"   # every day at 03:00
     env:
-      DATABASE_URL: "postgresql://app:secret@{{apps.db.slug}}:5432/app"
+      HOME: /tmp
     secrets:
+      - name: DATABASE_URL
+        description: "Same value as the API's DATABASE_URL"
       - name: BACKUP_BUCKET_KEY
         description: "Write access key for the off-site backup bucket"
     resources:
@@ -290,4 +264,106 @@ apps:
       limits:
         cpu: 500m
         memory: 256Mi
+    security:
+      hardened: true
 ```
+
+---
+
+## Databases
+
+canette has no managed database service. A database runs as an app of its own: a `private` image app with a persistent volume. These tested templates get the details right. Copy one from the repository and paste it into the wizard:
+
+| Template | What it creates | Volume to add |
+|----------|-----------------|---------------|
+| [`postgres.yaml`](https://github.com/canette/canette/blob/main/examples/templates/postgres.yaml) | Private PostgreSQL 16 in hardened mode | `/data`, e.g. `5Gi` |
+| [`valkey.yaml`](https://github.com/canette/canette/blob/main/examples/templates/valkey.yaml) | Private [Valkey](https://valkey.io) 8 in hardened mode, with a password. Valkey is the BSD-licensed fork of Redis, and apps use it with their Redis client libraries | `/data`, e.g. `1Gi` (optional for a pure cache) |
+| [`web-app-postgres.yaml`](https://github.com/canette/canette/blob/main/examples/templates/web-app-postgres.yaml) | A web app built from Git plus the hardened PostgreSQL, wired together with a `DATABASE_URL` secret | `/data` on the database |
+
+The PostgreSQL template:
+
+```yaml
+# yaml-language-server: $schema=https://canette.dev/schema/canette-template.json
+name: "PostgreSQL (hardened)"
+description: "Private PostgreSQL 16 in hardened mode. Add a persistent volume at /data before the first deploy."
+
+apps:
+  - name: PostgreSQL
+    slug: db
+    source_type: image
+    image_url: postgres
+    image_tag: "16"
+    deployment_type: private
+    port: 5432
+    env:
+      POSTGRES_USER: app
+      POSTGRES_DB: app
+      PGDATA: /data/pgdata
+    secrets:
+      - name: POSTGRES_PASSWORD
+        description: "Generate with: openssl rand -hex 24 (hex needs no URL-escaping in DATABASE_URL)"
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+    security:
+      hardened: true
+      user: 999
+      writable_paths: ["/tmp", "/var/run/postgresql"]
+```
+
+### Add the volume before the first deploy
+
+Templates can't declare [volumes](/docs/configuration/volumes). The wizard creates the apps without deploying them, so open the database app's settings and add a **Persistent Volume** at `/data` before you deploy it. Without one, the database starts empty after every restart and the data is lost.
+
+The volume goes at `/data`, not at the image's default data directory: directory mounts under `/var` are [rejected](/docs/configuration/volumes#mount-path-rules). `PGDATA: /data/pgdata` points PostgreSQL at a subdirectory of the volume, because PostgreSQL must own its data directory, and the volume's top directory isn't owned by it. An app with a Persistent Volume is deployed with the `Recreate` strategy, so two database pods never use the same data.
+
+### How the settings fit together
+
+- **`deployment_type: private`**: the database has no public URL. Other apps in the same project reach it at `<slug>:<port>`, e.g. `db:5432`.
+- **Hardened mode** with `writable_paths: ["/tmp", "/var/run/postgresql"]`: PostgreSQL keeps its socket and lock file in `/var/run/postgresql`. See [hardened mode](/docs/security/hardened-mode#postgresql).
+- **`user: 999`** is the image's own `postgres` user. It also works with a data directory that a root-started `postgres` container created earlier, which a different UID can't open.
+- **`resources`** sized for a small database rather than the platform's defaults for web apps. Raise the memory limit for larger datasets.
+
+### Connect an app to the database
+
+The consuming app gets a `DATABASE_URL` **secret**, never a plaintext `env` value, because it contains the password:
+
+```
+postgres://app:<POSTGRES_PASSWORD>@<database slug>:5432/app
+```
+
+Templates can't share a secret between apps, so the wizard asks for the password twice: as `POSTGRES_PASSWORD` on the database and inside `DATABASE_URL` on the app. Use the same value in both. Generate it with `openssl rand -hex 24`: a hex password needs no URL-escaping. A password with characters such as `@`, `:` or `/` must be percent-encoded inside the URL.
+
+For Valkey it's a `REDIS_URL` secret of the form `redis://:<VALKEY_PASSWORD>@<cache slug>:6379`.
+
+### Startup order and readiness
+
+- canette doesn't order deploys between apps. Deploy the database first. An app that connects at startup (for example to run migrations) should retry for a while: while the database restarts, which `Recreate` makes a short outage, connections are refused.
+- `healthcheck` is an HTTP probe, so the database templates don't set one. Kubernetes reports a database ready as soon as its container runs.
+
+### Back up and restore
+
+canette doesn't back up app volumes. Choose one of these:
+
+- **Volume snapshots**: ask your cluster admin whether the cluster's storage takes snapshots of persistent volumes (for example with Velero or CSI snapshots).
+- **Scheduled dumps**: add a `cronjob` app that runs `pg_dump "$DATABASE_URL"` and uploads the dump to off-site storage, like the `db-backup` app in the [full-stack example](#full-stack-with-resource-limits-and-health-checks). Give it its own `DATABASE_URL` secret.
+- **By hand, with cluster access**: run the client tools inside the database pod. Ask your cluster admin for the app's namespace.
+
+  ```bash
+  # Back up
+  kubectl exec -n <namespace> deploy/<database slug> -- pg_dump -U app app > backup.sql
+  # Restore into an empty database
+  kubectl exec -i -n <namespace> deploy/<database slug> -- psql -U app app < backup.sql
+  ```
+
+  For Valkey, `valkey-cli -a "$VALKEY_PASSWORD" SAVE` writes `/data/dump.rdb`, which Valkey loads at startup.
+
+Test a restore before you rely on a backup.
+
+### Ubuntu 26.04 nodes
+
+On Ubuntu 26.04 nodes, AppArmor can block signals between processes inside a container, and PostgreSQL doesn't start, hardened or not. Without hardened mode the image hangs in `gosu` with no log output. In hardened mode it gets past that, but PostgreSQL can't signal its own processes: the logs show `could not signal for checkpoint: Permission denied`, and clients get `the database system is in recovery mode` indefinitely. The cluster admin has to turn the restriction off on the nodes, see [Ubuntu 26.04 nodes](/docs/self-hosting/requirements#ubuntu-2604-nodes).

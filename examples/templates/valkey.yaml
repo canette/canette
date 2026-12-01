@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=https://canette.dev/schema/canette-template.json
+#
+# Private Valkey 8 in hardened mode, with a password. Valkey is the
+# BSD-licensed, Linux Foundation fork of Redis 7.2: apps connect with the
+# same Redis client libraries and redis:// URLs.
+#
+# Before the first deploy, add a Persistent Volume to the app on its settings
+# page: mount path /data, size e.g. 1Gi. Valkey writes its snapshots there.
+# Without it Valkey still works, but starts empty after every restart, which
+# is fine for a pure cache.
+#
+# Other apps in the project connect with a REDIS_URL secret of the form
+#   redis://:<VALKEY_PASSWORD>@<cache slug>:6379
+# See https://canette.dev/docs/configuration/templates#databases
+name: "Valkey (hardened)"
+description: "Private Valkey 8 (Redis-compatible) in hardened mode. Add a persistent volume at /data before the first deploy if the data must survive restarts."
+
+apps:
+  - name: Valkey
+    slug: cache
+    source_type: image
+    image_url: valkey/valkey
+    image_tag: "8"
+    deployment_type: private
+    port: 6379
+    secrets:
+      - name: VALKEY_PASSWORD
+        description: "Generate with: openssl rand -hex 24 (hex needs no URL-escaping in REDIS_URL)"
+    runtime:
+      # Secrets reach the container as environment variables, so a shell
+      # passes the password to valkey-server.
+      command: ["sh", "-c", "exec valkey-server --requirepass \"$VALKEY_PASSWORD\""]
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    security:
+      hardened: true
