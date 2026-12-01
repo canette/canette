@@ -26,9 +26,6 @@ apps:
     port: 3000
     env:
       HOME: /tmp
-      # Not secret: the hostname of the database app, for logs and tools that
-      # take host and port separately.
-      DATABASE_HOST: "{{apps.db.slug}}"
     secrets:
       - name: DATABASE_URL
         description: "postgres://app:<POSTGRES_PASSWORD>@<database slug>:5432/app, using the same password as the database"
