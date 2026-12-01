@@ -27,6 +27,8 @@ COPY apps/api/.env.test ./apps/api/.env.test
 COPY apps/docs/content ./apps/docs/content
 # Generated canette.yaml JSON Schemas, baked in the same way (src/docs/load-schemas.ts).
 COPY apps/docs/public/schema ./apps/docs/public/schema
+# Example templates, checked against the template parser by tests/examples/templates.test.ts.
+COPY examples/templates ./examples/templates
 
 RUN bun run test:api
 RUN bun run build:api
