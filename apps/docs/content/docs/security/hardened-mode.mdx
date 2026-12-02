@@ -105,7 +105,7 @@ Many official images that start as root also support running as any user when th
 
 ### railpack-built apps (Node.js, Python, Go, static sites)
 
-railpack images have no `USER` and their files in `/app` are owned by root and readable by everyone, so they run in hardened mode unchanged. Tested with railpack 0.23 for Node.js, Next.js, Python (gunicorn), Go and static sites (Caddy).
+railpack images have no `USER` and their files in `/app` are owned by root and readable by everyone, so they run in hardened mode unchanged. Tested with railpack 0.44 (Debian 13 base) for Node.js, Next.js, Python (gunicorn), Go and static sites (Caddy). The local e2e test's `--railpack` option deploys a Node.js app with this recipe.
 
 ```yaml
 security:

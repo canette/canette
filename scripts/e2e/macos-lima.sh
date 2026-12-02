@@ -12,8 +12,9 @@ committed HEAD for linux/arm64.
   --setup    Create or start the dedicated Lima K3s VM. Runs from any directory.
   --check    Check the checkout and running cluster without changing either.
   --keep     Keep the test release and print its dashboard login.
-  --railpack Build the fixture with railpack (a Node app with no Dockerfile)
-             and check that the build used the pinned railpack frontend.
+  --railpack Build the fixture with railpack (a Node app with no Dockerfile),
+             deploy it in hardened mode, and check that the build used the
+             pinned railpack frontend.
              Combine with --scan to see the base-image findings. Not with
              --lifecycle.
   --scan     Enable Trivy image scanning and build the fixture on an older

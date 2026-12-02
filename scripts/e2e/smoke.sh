@@ -72,6 +72,7 @@ run_canette_smoke() {
     deploy_fixture_app
     if "${railpack:-false}"; then
         check_railpack_frontend
+        check_hardened_workload
     fi
     if "${scan:-false}"; then
         check_scan_results
@@ -274,6 +275,16 @@ healthcheck:
   initial_delay: 1
   period: 2
 YAML
+    if "${railpack:-false}"; then
+        # The hardened-mode recipe for railpack apps from the docs
+        # (security/hardened-mode.mdx), checked by check_hardened_workload.
+        cat >>"$work/fixture/canette.yaml" <<'YAML'
+security:
+  hardened: true
+env:
+  HOME: /tmp
+YAML
+    fi
     git -C "$work/fixture" init -q -b main
     git -C "$work/fixture" add "${fixture_files[@]}"
     git -C "$work/fixture" -c user.name='Canette E2E' -c user.email=fixture@example.test \
@@ -447,6 +458,28 @@ check_railpack_frontend() {
         "$work/build-logs.json" >/dev/null ||
         die "The build log does not show the pinned frontend $want."
     printf 'PASS railpack %s built the fixture with %s\n' "$version" "$want"
+}
+
+# check_hardened_workload checks that the railpack fixture, which serves its
+# marker (checked by deploy_fixture_app), runs with the hardened-mode settings
+# its canette.yaml asks for: the docs' recipe for railpack apps.
+check_hardened_workload() {
+    stage=hardened
+    step 'Checking the railpack fixture runs in hardened mode'
+    kube -n "$app_namespace" get pods -l "canette.dev/deployment=$deployment_id" -o json >"$work/hardened-pods.json"
+    jq -e --arg app "$app_slug" '
+        .items | length > 0 and all(.[];
+            .spec.securityContext.fsGroup == 10001
+            and any(.spec.containers[]; .name == $app
+                and .securityContext.readOnlyRootFilesystem == true
+                and .securityContext.runAsNonRoot == true
+                and .securityContext.runAsUser == 10001
+                and .securityContext.runAsGroup == 10001
+                and .securityContext.capabilities.drop == ["ALL"]
+                and any(.volumeMounts[]?; .mountPath == "/tmp")))
+    ' "$work/hardened-pods.json" >/dev/null ||
+        die 'The fixture pods do not run with the hardened-mode security context.'
+    printf 'PASS hardened mode: railpack fixture serves as UID 10001 with a read-only root filesystem\n'
 }
 
 # check_scan_results checks that the fixture's scan stored a verdict and
