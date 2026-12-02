@@ -377,6 +377,13 @@ for image in "$@"; do
     timeout 15 bash -c 'until k3s crictl inspecti "$1" >/dev/null 2>&1; do sleep 1; done' -- "$ref" ||
         { printf 'K3s containerd could not see %s\n' "$ref" >&2; exit 1; }
 done
+
+# The cache lives in K3s's containerd as leases, which image pruning can't
+# free, and the daemon's GC let it grow past maxUsedSpace across runs until
+# the node hit DiskPressure. Trim it to keep the newest layers warm while
+# leaving room for the run's own builds (railpack, Trivy).
+printf '\nPruning the platform build cache to 3 GB\n'
+"$tools/bin/buildctl" --addr "$socket" prune --keep-storage 3000 >/dev/null
 GUEST
 
 guest_registry_reachable() {
