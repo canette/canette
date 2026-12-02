@@ -16,6 +16,10 @@ ARG RAILPACK_VERSION=0.23.0
 ARG BUILDKIT_VERSION=0.21.0
 ARG TARGETARCH
 
+# canette-build pins the railpack BuildKit frontend to this same release
+# (ghcr.io/railwayapp/railpack-frontend:v${RAILPACK_VERSION}).
+ENV RAILPACK_VERSION=${RAILPACK_VERSION}
+
 RUN apt-get update -qq \
  && apt-get install -yqq --no-install-recommends ca-certificates curl tar \
  && rm -rf /var/lib/apt/lists/*

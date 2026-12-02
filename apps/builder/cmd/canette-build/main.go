@@ -216,6 +216,12 @@ func buildWithRailpack(workPath, fullImage, buildkitHost, metaFile string) error
 	planFile := "/tmp/railpack-plan.json" // running in a container — /tmp is safe
 	defer os.Remove(planFile)
 
+	frontend, err := railpackFrontendImage(os.Getenv("RAILPACK_VERSION"))
+	if err != nil {
+		return err
+	}
+
+	fmt.Printf("Using railpack frontend %s\n", frontend)
 	fmt.Printf("Planning %s with railpack...\n", workPath)
 	fmt.Printf("Destination image %s...\n", fullImage)
 
@@ -250,7 +256,7 @@ func buildWithRailpack(workPath, fullImage, buildkitHost, metaFile string) error
 	args := []string{
 		"build",
 		"--frontend", "gateway.v0",
-		"--opt", "source=ghcr.io/railwayapp/railpack-frontend",
+		"--opt", "source=" + frontend,
 		"--local", "context=" + workPath,
 		"--local", "dockerfile=/tmp",
 		"--opt", "filename=railpack-plan.json",
@@ -258,6 +264,21 @@ func buildWithRailpack(workPath, fullImage, buildkitHost, metaFile string) error
 		"--metadata-file", metaFile,
 	}
 	return runBuildctl(buildkitHost, args)
+}
+
+// railpackVersionPattern matches the release version baked into the image as
+// RAILPACK_VERSION (no leading "v").
+var railpackVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+
+// railpackFrontendImage returns the BuildKit frontend image for the railpack
+// CLI version the image ships. The plan the CLI writes is built by the
+// frontend of the same release: an unpinned frontend (:latest) could change
+// how plans are built without any change in canette.
+func railpackFrontendImage(version string) (string, error) {
+	if !railpackVersionPattern.MatchString(version) {
+		return "", fmt.Errorf("RAILPACK_VERSION %q is not a release version like 0.23.0: the image-build image sets it, so this image was built without it", version)
+	}
+	return "ghcr.io/railwayapp/railpack-frontend:v" + version, nil
 }
 
 func runBuildctl(buildkitHost string, args []string) error {

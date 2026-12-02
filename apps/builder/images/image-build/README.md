@@ -11,6 +11,8 @@ IMAGE_REPO=my-registry ./scripts/build-images.sh --push
 
 Override versions via `--build-arg` or set them as ARG defaults in the Dockerfile (`RAILPACK_VERSION`, `BUILDKIT_VERSION`).
 
+`RAILPACK_VERSION` is also baked into the image as an environment variable. `canette-build` uses it to pin the railpack BuildKit frontend to the same release (`ghcr.io/railwayapp/railpack-frontend:v<RAILPACK_VERSION>`), so a plan from the CLI is always built by the frontend it was written for. A version bump must therefore have a matching frontend tag on ghcr.io.
+
 ## Pushing to an in-cluster registry via port-forward
 
 If you are port-forwarding the in-cluster registry to `localhost:5000`:

@@ -137,7 +137,7 @@ images_started=false
 diagnostics() {
     local logs
     logs="$(mktemp -d "${TMPDIR:-/tmp}/canette-e2e-logs.XXXXXXXX")" || return
-    for file in platform-build.log helm.log deployment.json scan.json lifecycle.log build-egress.log; do
+    for file in platform-build.log helm.log deployment.json build-logs.json scan.json lifecycle.log build-egress.log; do
         [[ ! -f "$work/$file" ]] || cp "$work/$file" "$logs/"
     done
     {
