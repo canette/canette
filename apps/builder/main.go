@@ -110,7 +110,7 @@ func run(log *zap.Logger) error {
 		Mandatory:     os.Getenv("SCAN_MANDATORY") == "true",
 		FailSeverity:  env.EnvOr("SCAN_FAIL_SEVERITY", "HIGH"),
 		IgnoreUnfixed: env.EnvOr("SCAN_IGNORE_UNFIXED", "true") != "false",
-		TrivyImage:    env.EnvOr("TRIVY_IMAGE", "aquasec/trivy:0.73.0"),
+		TrivyImage:    env.EnvOr("TRIVY_IMAGE", "aquasec/trivy:0.77.0"),
 		SBOMEnabled:   os.Getenv("SCAN_SBOM_ENABLED") == "true",
 		K8sClient:     k8sClient,
 		Namespace:     cfg.Namespace,

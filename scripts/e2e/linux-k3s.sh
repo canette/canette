@@ -16,8 +16,9 @@ build committed HEAD for linux/arm64.
   --setup    Install K3s (K3S_VERSION) and the test's apt packages.
   --check    Check the checkout and running cluster without changing either.
   --keep     Keep the test release and print its dashboard login.
-  --railpack Build the fixture with railpack (a Node app with no Dockerfile)
-             and check that the build used the pinned railpack frontend.
+  --railpack Build the fixture with railpack (a Node app with no Dockerfile),
+             deploy it in hardened mode, and check that the build used the
+             pinned railpack frontend.
              Combine with --scan to see the base-image findings. Not with
              --lifecycle.
   --scan     Enable Trivy image scanning and build the fixture on an older

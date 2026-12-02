@@ -55,6 +55,14 @@ Newest first. Only releases that need something from you are listed. For everyth
 
   The builder restarts once. Fresh installs aren't affected. Details: [Install & Upgrade Issues](/docs/troubleshooting/helm-issues).
 - **Build and scan Jobs get an egress policy.** With `buildkit.restrictEgress: true` (the default), build and scan Job pods can no longer reach private, link-local or loopback addresses, the same as `buildkitd` already couldn't. **If your Git server, an external registry or a Trivy mirror is on a private address, add it to `buildkit.extraEgress` before upgrading**, or clones and scans fail with connection timeouts. See [Build security](/docs/security/build-security#reaching-private-git-servers-mirrors-and-registries).
+- **Railpack builds move to Debian 13.** canette now builds with railpack 0.44 instead of 0.23, so apps built without a Dockerfile get a Debian 13 (trixie) base image instead of Debian 12, with current OS packages. That clears most of the fixable base-image findings in scan results. Running apps keep their image until their next build (a Deploy, not a Redeploy). Tell your users before upgrading, because a few apps may need a change when they next build:
+  - Apt packages added through railpack's `RAILPACK_BUILD_APT_PACKAGES` or `RAILPACK_DEPLOY_APT_PACKAGES` must exist in Debian 13.
+  - Native extensions compile with GCC 14, which treats incompatible pointer types as errors.
+  - Node.js apps that don't declare a version get the current LTS, and pnpm is installed by mise instead of Corepack, with `devEngines` in `package.json` taking precedence.
+  - Without a `.dockerignore`, `node_modules` and `venv`/`.venv` are left out of the build context.
+
+  See the [railpack releases](https://github.com/railwayapp/railpack/releases) from v0.24.0 to v0.44.0 for details.
+- **Trivy 0.77.** The default scanner image (`builder.trivyImage`) moves from `aquasec/trivy:0.73.0` to `0.77.0`. If you mirror the image or pin it in your values, update it.
 - **Builds running during the upgrade fail once.** The builder now uses `strategy: Recreate`, and a builder that is shut down queues its builds again. The v1.5.0 builder doesn't, so a build or scan running when the patch above or the upgrade stops it is marked failed when the new builder starts. To avoid that, patch and upgrade while no builds run, or deploy those apps again afterwards. Upgrades after this release start such builds again automatically.
 
 ### Releases after v1.5.0: from v1.4.0 or earlier

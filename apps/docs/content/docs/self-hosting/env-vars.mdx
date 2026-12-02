@@ -67,7 +67,7 @@ Each canette service is a single binary or container. All configuration is provi
 | `SCAN_FAIL_SEVERITY` | no | Severity threshold for mandatory scans: `CRITICAL`, `HIGH`, `MEDIUM`, or `LOW`. Default: `HIGH`. |
 | `SCAN_IGNORE_UNFIXED` | no | `true` (default) judges only findings that have a fixed version; findings without a fix are still stored and shown. Set to `false` to count every finding. Has no effect with ECR basic scanning, which reports no fixed versions. |
 | `SCAN_SBOM_ENABLED` | no | Set to `true` to generate a CycloneDX SBOM alongside vulnerability findings. Requires a second Trivy pass (~30–60 s extra). Default: `false`. |
-| `TRIVY_IMAGE` | no | Trivy image used when `SCAN_PROVIDER=trivy`. Default: `aquasec/trivy:0.73.0`. |
+| `TRIVY_IMAGE` | no | Trivy image used when `SCAN_PROVIDER=trivy`. Default: `aquasec/trivy:0.77.0`. |
 | `POLL_INTERVAL` | no | How often to poll for pending builds. Default: `5s`. |
 | `MAX_CONCURRENT` | no | Maximum number of concurrent builds. Default: `3`. |
 | `GITHUB_APP_ID` | no | GitHub App ID (for GitHub App git credential type). |
