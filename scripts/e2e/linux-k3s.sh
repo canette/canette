@@ -6,7 +6,7 @@ umask 077
 
 usage() {
     cat <<'USAGE'
-Usage: scripts/e2e/linux-k3s.sh [--setup | --check | --cleanup | [--scan] [--lifecycle] [--keep]]
+Usage: scripts/e2e/linux-k3s.sh [--setup | --check | --cleanup | [--railpack] [--scan] [--lifecycle] [--keep]]
 
 Requires ARM64 Linux with systemd and sudo, on a disposable host: the test
 changes /etc/hosts, the K3s registry configuration, a sysctl and systemd
@@ -16,6 +16,10 @@ build committed HEAD for linux/arm64.
   --setup    Install K3s (K3S_VERSION) and the test's apt packages.
   --check    Check the checkout and running cluster without changing either.
   --keep     Keep the test release and print its dashboard login.
+  --railpack Build the fixture with railpack (a Node app with no Dockerfile)
+             and check that the build used the pinned railpack frontend.
+             Combine with --scan to see the base-image findings. Not with
+             --lifecycle.
   --scan     Enable Trivy image scanning and build the fixture on an older
              Alpine base, then check the stored scan findings. Adds several
              minutes (Trivy job and vulnerability database download).
@@ -39,6 +43,7 @@ cleanup_only=false
 setup_only=false
 lifecycle=false
 scan=false
+railpack=false
 for arg in "$@"; do
     case "$arg" in
         --help|-h) usage; exit 0 ;;
@@ -47,12 +52,17 @@ for arg in "$@"; do
         --keep) keep=true ;;
         --lifecycle) lifecycle=true ;;
         --scan) scan=true ;;
+        --railpack) railpack=true ;;
         --cleanup) cleanup_only=true ;;
         *) usage >&2; exit 2 ;;
     esac
 done
 if "$setup_only" || "$check_only" || "$cleanup_only"; then
     (( $# == 1 )) || die 'Use --setup, --check or --cleanup on its own.'
+fi
+# The lifecycle scenarios' deploy timeouts are sized for the busybox fixture.
+if "$railpack" && "$lifecycle"; then
+    die 'Use --railpack without --lifecycle.'
 fi
 
 [[ "$(uname -s)" == Linux && "$(uname -m)" == aarch64 ]] ||

@@ -185,3 +185,18 @@ func TestParseCanetteConfig(t *testing.T) {
 		}
 	})
 }
+
+func TestRailpackFrontendImage(t *testing.T) {
+	got, err := railpackFrontendImage("0.23.0")
+	if err != nil {
+		t.Fatalf("railpackFrontendImage(0.23.0): %v", err)
+	}
+	if want := "ghcr.io/railwayapp/railpack-frontend:v0.23.0"; got != want {
+		t.Errorf("railpackFrontendImage(0.23.0) = %q, want %q", got, want)
+	}
+	for _, v := range []string{"", "v0.23.0", "latest", "0.23", "0.23.0 --opt x"} {
+		if _, err := railpackFrontendImage(v); err == nil {
+			t.Errorf("railpackFrontendImage(%q): want an error", v)
+		}
+	}
+}

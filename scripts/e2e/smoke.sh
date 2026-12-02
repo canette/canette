@@ -70,6 +70,9 @@ run_canette_smoke() {
     install_canette
     create_git_fixture
     deploy_fixture_app
+    if "${railpack:-false}"; then
+        check_railpack_frontend
+    fi
     if "${scan:-false}"; then
         check_scan_results
     fi
@@ -215,7 +218,34 @@ create_git_fixture() {
     stage=git-fixture
     step 'Creating a local Git repository and SSH service'
     mkdir "$work/fixture"
-    if "${scan:-false}"; then
+    local fixture_files=(Dockerfile index.html canette.yaml)
+    if "${railpack:-false}"; then
+        # No Dockerfile, so railpack plans and builds the app: a Node server
+        # with no dependencies that serves index.html on the injected PORT.
+        fixture_files=(package.json server.js index.html canette.yaml)
+        cat >"$work/fixture/package.json" <<'JSON'
+{
+  "name": "canette-e2e-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": "22" },
+  "scripts": { "start": "node server.js" }
+}
+JSON
+        cat >"$work/fixture/server.js" <<'JS'
+const http = require("node:http")
+const fs = require("node:fs")
+const path = require("node:path")
+
+const body = fs.readFileSync(path.join(__dirname, "index.html"))
+http
+  .createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/plain" })
+    res.end(body)
+  })
+  .listen(Number(process.env.PORT || 8080))
+JS
+    elif "${scan:-false}"; then
         # An old Alpine release has OS-package vulnerabilities with fixes
         # published since, so the scan has findings to store.
         # Alpine's busybox has no httpd, so take the busybox image's. It must
@@ -245,7 +275,7 @@ healthcheck:
   period: 2
 YAML
     git -C "$work/fixture" init -q -b main
-    git -C "$work/fixture" add Dockerfile index.html canette.yaml
+    git -C "$work/fixture" add "${fixture_files[@]}"
     git -C "$work/fixture" -c user.name='Canette E2E' -c user.email=fixture@example.test \
         -c commit.gpgsign=false commit -qm "Canette E2E fixture $run_id"
     fixture_sha="$(git -C "$work/fixture" rev-parse HEAD)"
@@ -351,8 +381,10 @@ deploy_fixture_app() {
 
     stage=deployment
     step "Waiting for deployment $deployment_id"
+    # A railpack build downloads its frontend, base images and Node.
     local wait_minutes=7
-    "${scan:-false}" && wait_minutes=17
+    "${railpack:-false}" && wait_minutes=15
+    "${scan:-false}" && wait_minutes=$((wait_minutes + 10))
     deadline=$((SECONDS + wait_minutes * 60))
     previous=''
     while (( SECONDS < deadline )); do
@@ -400,8 +432,27 @@ deploy_fixture_app() {
     printf '\nPASS %s deployed fixture %s at %s\n' "$sha" "$fixture_sha" "$live_url"
 }
 
+# check_railpack_frontend checks that the build used the railpack frontend
+# pinned to the CLI version in the image-build Dockerfile, not :latest.
+check_railpack_frontend() {
+    stage=railpack
+    step 'Checking the railpack frontend version'
+    local version want
+    version="$(git -C "$repo" show "$sha:apps/builder/images/image-build/Dockerfile" | sed -n 's/^ARG RAILPACK_VERSION=//p')"
+    [[ -n "$version" ]] || die 'No RAILPACK_VERSION in the image-build Dockerfile.'
+    want="ghcr.io/railwayapp/railpack-frontend:v$version"
+    api GET "/api/v1/deployments/$deployment_id/logs" >"$work/build-logs.json" ||
+        die 'The API did not return the build log.'
+    jq -e --arg line "Using railpack frontend $want" 'any(.items[]; .line | contains($line))' \
+        "$work/build-logs.json" >/dev/null ||
+        die "The build log does not show the pinned frontend $want."
+    printf 'PASS railpack %s built the fixture with %s\n' "$version" "$want"
+}
+
 # check_scan_results checks that the fixture's scan stored a verdict and
 # findings: the old Alpine base has OS-package vulnerabilities with fixes.
+# With --railpack it only requires a stored verdict, and prints the fixable
+# counts per class to compare railpack versions.
 check_scan_results() {
     stage=scan
     step 'Checking the stored image scan results'
@@ -416,6 +467,14 @@ check_scan_results() {
         "$work/deployment.json" >/dev/null || die 'The scan summary lacks fixable counts.'
     api GET "/api/v1/deployments/$deployment_id/scan" >"$work/scan.json" ||
         die 'The API did not return the stored scan findings.'
+    if "${railpack:-false}"; then
+        printf 'PASS image scan: %s, %s\n' "$scan_status" "$(jq -r '
+            def count(c): [.findings[] | select(.class == c)] as $f
+                | "\($f | length) (\([$f[] | select((.fixed // "") != "")] | length) fixable)";
+            "\(.total) findings; base image \(count("os-pkgs")), app dependencies \(count("lang-pkgs"))"
+        ' "$work/scan.json")"
+        return
+    fi
     jq -e '
         .fixInfo == true and .total > 0 and (.findings | length > 0)
         and any(.findings[]; .class == "os-pkgs" and (.fixed // "") != "" and (.id | length > 0) and (.pkg | length > 0))

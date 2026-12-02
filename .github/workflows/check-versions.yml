@@ -1,0 +1,28 @@
+name: Check pinned versions
+
+# The default Trivy image is named in the chart, the builder's default and the
+# docs. Fail when they disagree.
+on:
+  pull_request:
+    branches:
+      - '*'
+    paths:
+      - charts/canette/values.yaml
+      - apps/builder/main.go
+      - apps/docs/content/docs/self-hosting/helm.mdx
+      - apps/docs/content/docs/self-hosting/env-vars.mdx
+      - scripts/check-pinned-versions.sh
+      - .github/workflows/check-versions.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Check Trivy image versions
+      run: ./scripts/check-pinned-versions.sh
