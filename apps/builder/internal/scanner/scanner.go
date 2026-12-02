@@ -25,10 +25,14 @@ type Provider interface {
 
 // ScanResult contains the outcome of a scan.
 type ScanResult struct {
-	Status  string // "pass" | "fail" | "error" | "skipped"
-	Summary string // JSON: {"critical":0,...} — empty when skipped or error
-	SBOM    string // CycloneDX JSON — empty for ECR provider and when skipped
-	Blocked bool   // true when scan failed and mandatory is set
+	Status   string // "pass" | "fail" | "error" | "skipped"
+	Summary  string // JSON Summary — empty when skipped or error
+	Findings string // JSON StoredFindings — empty when skipped or error
+	SBOM     string // CycloneDX JSON — empty for ECR provider and when skipped
+	Blocked  bool   // true when scan failed and mandatory is set
+	Notes    []string
+	// Reason says, when Blocked, what blocked the deployment.
+	Reason string
 }
 
 // LogAppender lets TrivyProvider write scan output lines to the build log store.
@@ -44,6 +48,9 @@ type Config struct {
 	EnabledStr   string
 	Mandatory    bool
 	FailSeverity string // "CRITICAL" | "HIGH" | "MEDIUM" | "LOW"
+	// IgnoreUnfixed judges only findings that have a fixed version, when the
+	// provider reports fixed versions (Trivy, ECR enhanced scanning).
+	IgnoreUnfixed bool
 
 	// Trivy-only
 	TrivyImage    string
@@ -60,6 +67,10 @@ type Config struct {
 
 	// Logger for TrivyProvider internals
 	Log *zap.Logger
+}
+
+func (c Config) policy() Policy {
+	return Policy{FailSeverity: c.FailSeverity, Mandatory: c.Mandatory, IgnoreUnfixed: c.IgnoreUnfixed}
 }
 
 // ScanName returns a stable identifier for MarkScanning — either a K8s job name

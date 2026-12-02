@@ -373,7 +373,7 @@ export function getSecurityInfo(): ScanInfo {
     provider = /\.ecr\.[a-z0-9-]+\.amazonaws\.com(\/|$)/.test(imageRepo) ? "ecr" : "trivy"
   }
   if (provider === "none") {
-    return { provider: "none", enabled: false, mandatory: false, failSeverity: "HIGH" }
+    return { provider: "none", enabled: false, mandatory: false, failSeverity: "HIGH", ignoreUnfixed: true }
   }
 
   // Resolve enabled with same provider-aware defaults as the Go builder
@@ -387,6 +387,7 @@ export function getSecurityInfo(): ScanInfo {
     enabled,
     mandatory: process.env.SCAN_MANDATORY === "true",
     failSeverity: (process.env.SCAN_FAIL_SEVERITY ?? "HIGH") as ScanInfo["failSeverity"],
+    ignoreUnfixed: process.env.SCAN_IGNORE_UNFIXED !== "false",
   }
 }
 

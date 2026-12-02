@@ -191,6 +191,8 @@ spec:
               value: {{ .Values.security.scan.mandatory | quote }}
             - name: SCAN_FAIL_SEVERITY
               value: {{ .Values.security.scan.failSeverity | quote }}
+            - name: SCAN_IGNORE_UNFIXED
+              value: {{ .Values.security.scan.ignoreUnfixed | quote }}
             - name: METRICS_ENABLED
               value: {{ if include "canette.metricsTimeseriesEnabled" . }}"true"{{ else }}"false"{{ end }}
             - name: METRICS_SOURCE

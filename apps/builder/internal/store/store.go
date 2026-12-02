@@ -269,14 +269,24 @@ func (s *Store) MarkScanning(ctx context.Context, deploymentID, scanJobName stri
 }
 
 // SetScanResults stores the scan outcome on the deployment and, if non-empty,
-// saves the SBOM JSON into scan_sboms.
-func (s *Store) SetScanResults(ctx context.Context, deploymentID, scanStatus, scanSummary, sbom string) error {
+// saves the findings JSON into scan_findings and the SBOM JSON into scan_sboms.
+func (s *Store) SetScanResults(ctx context.Context, deploymentID, scanStatus, scanSummary, findings, sbom string) error {
 	now := time.Now().UTC()
 	_, err := s.db.ExecContext(ctx,
 		"UPDATE deployments SET scan_status = $1, scan_summary = $2, updated_at = $3 WHERE id = $4",
 		scanStatus, scanSummary, now, deploymentID)
 	if err != nil {
 		return fmt.Errorf("set scan results: %w", err)
+	}
+	if findings != "" {
+		_, err = s.db.ExecContext(ctx, `
+			INSERT INTO scan_findings (deployment_id, content, created_at)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (deployment_id) DO UPDATE SET content = excluded.content, created_at = excluded.created_at`,
+			deploymentID, findings, now)
+		if err != nil {
+			return fmt.Errorf("save scan findings: %w", err)
+		}
 	}
 	if sbom != "" {
 		_, err = s.db.ExecContext(ctx, `

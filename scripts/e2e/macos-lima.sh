@@ -5,13 +5,16 @@ umask 077
 
 usage() {
     cat <<'USAGE'
-Usage: scripts/e2e/macos-lima.sh [--setup | --check | --cleanup | [--lifecycle] [--keep]]
+Usage: scripts/e2e/macos-lima.sh [--setup | --check | --cleanup | [--scan] [--lifecycle] [--keep]]
 
 Requires macOS on Apple Silicon. Run tests from a Canette checkout to build
 committed HEAD for linux/arm64.
   --setup    Create or start the dedicated Lima K3s VM. Runs from any directory.
   --check    Check the checkout and running cluster without changing either.
   --keep     Keep the test release and print its dashboard login.
+  --scan     Enable Trivy image scanning and build the fixture on an older
+             Alpine base, then check the stored scan findings. Adds several
+             minutes (Trivy job and vulnerability database download).
   --lifecycle
              After the smoke test, run the lifecycle scenarios in tests/lifecycle
              (Go). Set LIFECYCLE_RUN to a go test -run pattern to run some of them.
@@ -37,6 +40,7 @@ keep=false
 cleanup_only=false
 setup_only=false
 lifecycle=false
+scan=false
 for arg in "$@"; do
     case "$arg" in
         --help|-h) usage; exit 0 ;;
@@ -44,12 +48,14 @@ for arg in "$@"; do
         --check) check_only=true ;;
         --keep) keep=true ;;
         --lifecycle) lifecycle=true ;;
+        --scan) scan=true ;;
         --cleanup) cleanup_only=true ;;
         *) usage >&2; exit 2 ;;
     esac
 done
-(( $# <= 1 )) || { (( $# == 2 )) && "$keep" && "$lifecycle"; } ||
-    die 'Expected at most one option, or --lifecycle with --keep.'
+if "$setup_only" || "$check_only" || "$cleanup_only"; then
+    (( $# == 1 )) || die 'Use --setup, --check or --cleanup on its own.'
+fi
 
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] ||
     die 'Run this script on an Apple Silicon Mac using a native shell.'

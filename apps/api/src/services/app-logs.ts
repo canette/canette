@@ -1,4 +1,5 @@
 import type { DB } from "../db/db"
+import type { ScanFindings, ScanSummary } from "@canette/types"
 import { freshKubernetesStatus } from "./apps"
 
 // AppPodTarget identifies an app's pods for the logstreamer, which derives
@@ -115,6 +116,47 @@ export async function getScanSbom(
     .executeTakeFirst()
   if (!row) return null
   return row.content
+}
+
+// getScanFindings returns a deployment's stored scan findings with its scan
+// summary. Returns null if the user does not have access to the deployment or
+// it has no stored findings (not scanned, the scan errored, or it ran before
+// findings were stored).
+export async function getScanFindings(
+  db: DB,
+  deploymentId: string,
+  userId: string
+): Promise<ScanFindings | null> {
+  const row = await db
+    .selectFrom("scan_findings as s")
+    .innerJoin("deployments as d", "d.id", "s.deployment_id")
+    .innerJoin("apps as a", "a.id", "d.app_id")
+    .innerJoin("projects as p", "p.id", "a.project_id")
+    .innerJoin("team_members as tm", "tm.team_id", "p.team_id")
+    .select(["s.content", "d.scan_summary"])
+    .where("s.deployment_id", "=", deploymentId)
+    .where("tm.user_id", "=", userId)
+    .executeTakeFirst()
+  if (!row) return null
+  let parsed: ScanFindings
+  try {
+    parsed = JSON.parse(row.content) as ScanFindings
+  } catch {
+    return null
+  }
+  let summary: ScanSummary | undefined
+  try {
+    summary = row.scan_summary ? (JSON.parse(row.scan_summary) as ScanSummary) : undefined
+  } catch {
+    summary = undefined
+  }
+  return {
+    findings: Array.isArray(parsed.findings) ? parsed.findings : [],
+    total: parsed.total ?? 0,
+    truncated: !!parsed.truncated,
+    fixInfo: !!parsed.fixInfo,
+    summary,
+  }
 }
 
 // getDeploymentManifest returns the stored YAML manifest for a deployment.

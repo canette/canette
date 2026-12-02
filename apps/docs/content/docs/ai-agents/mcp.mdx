@@ -73,6 +73,7 @@ An access token is tied to the browser session you authorized it from. Signing o
 | `trigger_deployment` | Build and deploy an app from its source — fetches the latest commit and runs a full build for a Git app. For the first deployment and whenever the code or source changed |
 | `list_deployments` | List an app's recent deployments, newest first (10 by default, up to 100 with `limit`) — use this to find a `deployment_id` when troubleshooting a deployment not triggered in this session, or an earlier deployment to roll back to |
 | `get_deployment` | Get the status and details of a deployment — provide `app_id` for the latest, or `deployment_id` for a specific one |
+| `get_scan_findings` | List the vulnerabilities an image scan found in a deployment, with the fixed version to update to; filter on application dependencies (`class: lang-pkgs`) or base-image packages (`os-pkgs`) and `fixable_only` |
 | `get_build_logs` | Fetch the end of a deployment's build log (the last 200 lines by default, up to 2000 with `lines`; `offset` reads further back) — useful for diagnosing build failures |
 | `redeploy_deployment` | Deploy an already-built image again, without rebuilding, using the app's current settings and environment — to apply configuration changes, to roll back, or to start a stopped app |
 | `stop_app` | Take an app offline by stopping its live deployment. Builds in progress are cancelled and rollouts stopped, and the app, its settings and its volumes are kept ([details](#stopping-an-app)) |
