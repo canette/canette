@@ -128,7 +128,25 @@ Vulnerability scanning is available via the `security.scan` Helm values. The act
 - **ECR registry** — ECR basic scanning is used. The builder calls `StartImageScan` after each push and polls `DescribeImageScanFindings`. Scanning is **enabled by default** (free, no extra infrastructure).
 - **Other registries** — Trivy runs as a K8s Job in the build namespace. Scanning is **disabled by default** (adds build time; opt in via `security.scan.enabled: "true"`). SBOM generation (CycloneDX) is a separate opt-in via `security.scan.sbomEnabled: true` — it requires a second Trivy pass and adds ~30–60 s.
 
-Set `security.scan.mandatory: true` to block deployments when findings at or above `security.scan.failSeverity` are found.
+Set `security.scan.mandatory: true` to block deployments when findings at or above `security.scan.failSeverity` are found. By default (`security.scan.ignoreUnfixed: true`) only findings that have a fixed version count: a vulnerability with no fix yet is listed, but doesn't fail the scan.
+
+#### Reading scan results
+
+Each scanned deployment shows a badge in the deployment list:
+
+| Badge | Meaning |
+|-------|---------|
+| **Scan clean** | Nothing (fixable) at or above the threshold. |
+| **N fixable** / **N vulns** | Findings at or above the threshold, which didn't block the deployment. "fixable" when only findings with a fix are counted. |
+| **Scan blocked** | Mandatory scanning stopped the deployment. |
+| **Scan error** | The scanner couldn't run; the build log has its output. |
+
+Click the badge to see the findings, most severe first, split in two groups that call for different fixes:
+
+- **App dependencies** — packages from your lockfile or manifest. Bump each to the fixed version shown and deploy.
+- **Base image** — packages of the base image's operating system. A rebuild picks up a patched base image once one is published; with a Dockerfile you can pin a newer base image yourself.
+
+The same findings are available to AI agents through the `get_scan_findings` [MCP tool](/docs/ai-agents/mcp). At most 500 findings are stored per deployment; the counts cover all of them. Deployments scanned before canette stored findings show counts only.
 
 ### Shared `buildkitd`
 

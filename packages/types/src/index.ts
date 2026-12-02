@@ -207,12 +207,55 @@ export type DeploymentStatus =
 
 export type ScanStatus = "pass" | "fail" | "error" | "skipped"
 
-export interface ScanSummary {
+export interface ScanSeverityCounts {
   critical: number
   high: number
   medium: number
   low: number
   unknown: number
+}
+
+// ScanSummary is the outcome of a deployment's image scan. Summaries written
+// before scan findings were stored carry only the severity counts.
+export interface ScanSummary extends ScanSeverityCounts {
+  // Findings that have a fixed version. Absent when the scanner reports no
+  // fixed versions (ECR basic scanning) or for older scans.
+  fixable?: ScanSeverityCounts
+  // Whether the scanner reports fixed versions. Absent for older scans, which
+  // have no stored findings either.
+  fixInfo?: boolean
+  // Whether the verdict counted only findings with a fix.
+  fixableOnly?: boolean
+  // Lowest severity that fails the scan (lowercase).
+  threshold?: string
+  // Whether the scan stopped the deployment (mandatory scanning).
+  blocked?: boolean
+}
+
+export type ScanSeverity = "critical" | "high" | "medium" | "low" | "unknown"
+
+// ScanFinding is one vulnerable package. class "os-pkgs" is a package of the
+// base image's OS (fixed by a newer base image), "lang-pkgs" an application
+// dependency (fixed by bumping it).
+export interface ScanFinding {
+  id: string
+  pkg: string
+  installed?: string
+  fixed?: string
+  severity: ScanSeverity
+  title?: string
+  url?: string
+  target?: string
+  class: "os-pkgs" | "lang-pkgs"
+}
+
+export interface ScanFindings {
+  findings: ScanFinding[]
+  // Findings in the scan; more than findings.length when truncated.
+  total: number
+  truncated: boolean
+  fixInfo: boolean
+  summary?: ScanSummary
 }
 
 export interface Deployment {
@@ -237,6 +280,8 @@ export interface ScanInfo {
   enabled: boolean
   mandatory: boolean
   failSeverity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW"
+  // Whether only findings with a fixed version fail the scan.
+  ignoreUnfixed: boolean
 }
 
 export interface BuildLog {

@@ -208,6 +208,10 @@ export default function AdminSettingsPage() {
                   <p className="text-xs text-muted-foreground mb-1">Block on severity</p>
                   <p className="font-mono text-sm">{scanInfo.failSeverity}</p>
                 </div>
+                <div>
+                  <p className="text-xs text-muted-foreground mb-1">Only fixable findings count</p>
+                  <p className="font-mono text-sm">{scanInfo.ignoreUnfixed ? "yes" : "no"}</p>
+                </div>
               </div>
             )}
           </div>

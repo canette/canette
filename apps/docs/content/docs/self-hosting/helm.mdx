@@ -266,6 +266,7 @@ security:
     enabled: ""          # "" = provider-aware default; use "true"/"false" (quoted strings)
     mandatory: false     # true blocks deployments when findings exceed failSeverity
     failSeverity: "HIGH" # CRITICAL | HIGH | MEDIUM | LOW
+    ignoreUnfixed: true  # judge only findings that have a fixed version
     sbomEnabled: false   # true generates a CycloneDX SBOM (second Trivy pass, ~30–60 s extra)
 ```
 
@@ -282,13 +283,15 @@ Override by setting `provider` explicitly, or flip the default with `enabled: "t
 
 ### ECR scanning
 
-The builder calls `StartImageScan` after each image push, then polls `DescribeImageScanFindings` until the scan completes (up to 10 minutes). No extra K8s Job is created. Results are stored as vulnerability counts — no CycloneDX SBOM is produced.
+The builder calls `StartImageScan` after each image push, then polls `DescribeImageScanFindings` until the scan completes (up to 10 minutes). No extra K8s Job is created. No CycloneDX SBOM is produced.
+
+With ECR **basic** scanning, findings cover OS packages only and carry no fixed versions, so `ignoreUnfixed` can't apply: every finding at or above `failSeverity` counts, and the deployment log says so. With ECR **enhanced** scanning (Amazon Inspector), findings include application dependencies and fixed versions, and behave like Trivy's. Enhanced scanning scans on push; the builder then waits for its results instead of starting a scan.
 
 The builder's IAM role needs two additional permissions. See [AWS (EKS) — ECR image scanning](/docs/self-hosting/aws#ecr-image-scanning) for the IAM policy.
 
 ### Trivy scanning
 
-When `provider: "trivy"` (or auto-selected for non-ECR registries), the builder creates a short-lived K8s Job in the build namespace that runs `trivy image` against the pushed image. The job produces vulnerability counts and, optionally, a CycloneDX SBOM available for download on the deployment detail page.
+When `provider: "trivy"` (or auto-selected for non-ECR registries), the builder creates a short-lived K8s Job in the build namespace that runs `trivy image` against the pushed image. The job's findings are stored on the deployment (see [Reading scan results](/docs/security/build-security#reading-scan-results)) together with, optionally, a CycloneDX SBOM available for download on the deployment detail page.
 
 SBOM generation requires a second `trivy image` pass and adds roughly 30–60 seconds to scan time. It is disabled by default:
 

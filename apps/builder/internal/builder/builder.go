@@ -44,7 +44,7 @@ type Storer interface {
 	SetDeploymentCanetteConfig(ctx context.Context, deploymentID, yamlContent string) error
 	UpdateCommitSha(ctx context.Context, deploymentID, sha string) error
 	MarkScanning(ctx context.Context, deploymentID, scanJobName string) error
-	SetScanResults(ctx context.Context, deploymentID, scanStatus, scanSummary, sbom string) error
+	SetScanResults(ctx context.Context, deploymentID, scanStatus, scanSummary, findings, sbom string) error
 	MarkDeploying(ctx context.Context, deploymentID, imageDigest string) error
 	SupersedeReplaced(ctx context.Context, deploymentID string) (bool, error)
 }
@@ -607,11 +607,16 @@ func (b *Builder) build(ctx context.Context, dep store.PendingDeployment) {
 		if scanErr != nil {
 			log.Warn("scan failed to run", zap.Error(scanErr))
 			_ = b.store.AppendLog(ctx, dep.ID, "stdout", "[canette] scan error: "+scanErr.Error())
-			_ = b.store.SetScanResults(ctx, dep.ID, "error", "", "")
+			_ = b.store.SetScanResults(ctx, dep.ID, "error", "", "", "")
 		} else {
-			_ = b.store.SetScanResults(ctx, dep.ID, scanResult.Status, scanResult.Summary, scanResult.SBOM)
+			for _, note := range scanResult.Notes {
+				_ = b.store.AppendLog(ctx, dep.ID, "stdout", "[canette] "+note)
+			}
+			if err := b.store.SetScanResults(ctx, dep.ID, scanResult.Status, scanResult.Summary, scanResult.Findings, scanResult.SBOM); err != nil {
+				log.Warn("store scan results", zap.Error(err))
+			}
 			if scanResult.Blocked {
-				lastErr = fmt.Errorf("scan blocked deployment: %s", scanResult.Summary)
+				lastErr = fmt.Errorf("scan blocked deployment: %s", scanResult.Reason)
 				return
 			}
 			log.Info("scan complete", zap.String("status", scanResult.Status))

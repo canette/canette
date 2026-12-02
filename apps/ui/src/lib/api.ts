@@ -2,7 +2,7 @@
 // All requests go through Next.js rewrites → API server.
 // Never call the API directly from the browser with a hardcoded URL.
 
-import type { AdminProjectOverview, AdminSignupSettings, AdminTeamOverview, App, AppHostname, AppMetricsTimeseries, AppMetricsUsage, AppPasswordGate, AppSecret, AppTemplate, AppVolume, BuildLog, Deployment, EnvVar, GitCredential, GitCredentialType, GitProvider, MetricsInfo, PaginatedResponse, Project, ResourceDefaults, ScanInfo, SignupSettings, SyncResult, Team, TeamMember, User, UserDeletionImpact, UserRole, VolumeConfig, VolumeType, WebhookConfig, WebhookSettings } from "@canette/types"
+import type { AdminProjectOverview, AdminSignupSettings, AdminTeamOverview, App, AppHostname, AppMetricsTimeseries, AppMetricsUsage, AppPasswordGate, AppSecret, AppTemplate, AppVolume, BuildLog, Deployment, EnvVar, GitCredential, GitCredentialType, GitProvider, MetricsInfo, PaginatedResponse, Project, ResourceDefaults, ScanFindings, ScanInfo, SignupSettings, SyncResult, Team, TeamMember, User, UserDeletionImpact, UserRole, VolumeConfig, VolumeType, WebhookConfig, WebhookSettings } from "@canette/types"
 
 const base = "/api/v1"
 
@@ -127,6 +127,7 @@ export const deployments = {
   logs: (deploymentId: string) => request<{ items: BuildLog[] }>(`/deployments/${deploymentId}/logs`),
   manifest: (deploymentId: string) => request<{ manifest: string }>(`/deployments/${deploymentId}/manifest`),
   sbom: (deploymentId: string) => request<{ sbom: string }>(`/deployments/${deploymentId}/sbom`),
+  scan: (deploymentId: string) => request<ScanFindings>(`/deployments/${deploymentId}/scan`),
   redeploy: (deploymentId: string) => request<Deployment>(`/deployments/${deploymentId}/redeploy`, { method: "POST" }),
 }
 
