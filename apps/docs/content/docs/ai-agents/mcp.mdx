@@ -204,6 +204,11 @@ The agent will check the app's state, read the runtime logs and pod status (incl
 
 The agent will read the runtime logs, spot a missing variable such as `LOG_LEVEL`, set it and redeploy the existing image without rebuilding. If the missing value is a secret (for example `DATABASE_URL`), it will give you a link to [enter it in canette](#secrets) and redeploy once you say you're done.
 
+**Fixing vulnerabilities:**
+> "Fix the vulnerabilities the last scan found in `my-app`"
+
+The agent will read the findings with `get_scan_findings`, bump the affected dependencies to their fixed versions in your repository, push and deploy, then check the new deployment's scan. See [Fixing vulnerabilities](/docs/security/fixing-vulnerabilities).
+
 **Changing configuration:**
 > "Set `LOG_LEVEL` to `debug` on `my-app`"
 

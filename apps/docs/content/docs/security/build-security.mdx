@@ -146,7 +146,7 @@ Click the badge to see the findings, most severe first, split in two groups that
 - **App dependencies** — packages from your lockfile or manifest. Bump each to the fixed version shown and deploy.
 - **Base image** — packages of the base image's operating system. A rebuild picks up a patched base image once one is published; with a Dockerfile you can pin a newer base image yourself.
 
-The same findings are available to AI agents through the `get_scan_findings` [MCP tool](/docs/ai-agents/mcp). At most 500 findings are stored per deployment; the counts cover all of them. Deployments scanned before canette stored findings show counts only.
+[Fixing vulnerabilities](/docs/security/fixing-vulnerabilities) explains what to do about each kind, and how an agent can fix them for you. The same findings are available to AI agents through the `get_scan_findings` [MCP tool](/docs/ai-agents/mcp). At most 500 findings are stored per deployment; the counts cover all of them. Deployments scanned before canette stored findings show counts only.
 
 ### Shared `buildkitd`
 

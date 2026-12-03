@@ -110,7 +110,7 @@ export const deploymentTools = [
   }),
   defineTool({
     name: "get_scan_findings",
-    description: `List the vulnerabilities the image scan found in a deployment's image, most severe first, fixable first (${DEFAULT_SCAN_FINDINGS} by default). Each finding names the package, the installed version and, when one exists, the fixed version. class 'lang-pkgs' is an application dependency: bump it in the repository's lockfile or manifest to the fixed version and trigger_deployment. class 'os-pkgs' is a package of the base image's OS: a rebuild picks up a patched base image once one is published, or the Dockerfile can pin a newer base. Findings without a fixed version have no fix yet. Use this when get_deployment shows scanStatus 'fail'.`,
+    description: `List the vulnerabilities the image scan found in a deployment's image, most severe first, fixable first (${DEFAULT_SCAN_FINDINGS} by default). Each finding names the package, the installed version and, when one exists, the fixed version. class 'lang-pkgs' is an application dependency: bump it in the repository's lockfile or manifest to the fixed version and trigger_deployment. class 'os-pkgs' is a package of the base image's OS: a rebuild picks up a patched base image once one is published, or the Dockerfile can pin a newer base. Findings without a fixed version have no fix yet. Use this when get_deployment shows scanStatus 'fail'. The docs page security/fixing-vulnerabilities (get_docs_page) covers language runtimes, base images and findings with no fix yet.`,
     inputSchema: {
       type: "object",
       properties: {

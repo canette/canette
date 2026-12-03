@@ -1,0 +1,103 @@
+---
+title: Fixing vulnerabilities
+description: What to do about the findings an image scan reports, by where they come from, and how an AI agent can fix them for you.
+---
+
+import { Callout } from "fumadocs-ui/components/callout"
+
+When [image scanning](/docs/security/build-security#image-content) is on, every build is scanned and the deployment shows a scan badge. Click it to see the findings, most severe first, split into **App dependencies** and **Base image**. This page explains what to do about each kind.
+
+A finding names a package, the version installed in the image and, when one exists, the version that fixes it. Each fix below ends with a new build. A **Redeploy** runs the image that was already built, so it never changes the findings. Use **Rebuild** for a Git app, or **Deploy new** for an app run from a Docker image.
+
+## Let an agent fix them
+
+An AI agent connected to canette's [MCP server](/docs/ai-agents/mcp) can do most of this for you. It reads the findings with the `get_scan_findings` tool, and gets the package, installed version, fixed version and class of each finding, so it doesn't have to read the scan log. If the agent also has your repository open, for example Claude Code, Cursor or Codex in your checkout, it can make the fix and deploy it. Ask it something like:
+
+> "Fix the vulnerabilities the last scan found in `my-app`"
+
+The agent then:
+
+1. Finds the deployment with `get_app` or `list_deployments`, and reads its findings with `get_scan_findings`. It filters with `class: lang-pkgs` for app dependencies and `fixable_only: true` to skip findings with no fix yet.
+2. Bumps each app dependency to its fixed version in your lockfile or manifest. For a transitive dependency, it updates the package that pulls it in, or adds an override.
+3. Commits and pushes. If [push-to-deploy](/docs/getting-started/webhooks) is on, the push starts the build. Otherwise it calls `trigger_deployment`.
+4. Waits for the deployment with `get_deployment`, then calls `get_scan_findings` on the new deployment to check that the findings are gone.
+
+Agents can also read this page with the `get_docs_page` tool (`security/fixing-vulnerabilities`). For base-image findings, an agent can explain where they come from, raise the language runtime version, or write a Dockerfile with a current base image. Review a Dockerfile before you merge it: it replaces Railpack's build for the app, and the app's owners then keep its base image current themselves.
+
+<Callout type="info">
+  Agents can't change the scan policy, the scanner or the Railpack version canette builds with. Those are set by your canette operator (see [For operators](#for-operators)).
+</Callout>
+
+## App dependencies
+
+The **App dependencies** tab lists packages from your lockfile or manifest: npm, PyPI, Go modules, Maven, gems and so on. These are yours to fix, and usually the easiest:
+
+1. Update the package to the fixed version shown, or a later one: `npm install pkg@1.2.3`, `pip install -U pkg` and update the lock, `go get pkg@v1.2.3`, and so on.
+2. If the package isn't a direct dependency, update the one that depends on it. When that isn't possible yet, most package managers let you force a version: `overrides` in npm, `resolutions` in Yarn, `pnpm.overrides`, a `replace` in `go.mod` or a constraint in pip.
+3. Commit and push, then deploy.
+
+The `target` under a finding shows which file or binary it was found in, which helps when a monorepo has several lockfiles.
+
+## Language runtime
+
+Some findings are in the language runtime itself rather than in a package: Go's `stdlib` for a Go binary, or Node.js, Python or Ruby installed in the image. The fix is a newer runtime version, which you set in your repository:
+
+| Language | Where Railpack reads the version |
+|----------|----------------------------------|
+| Node.js | `engines.node` in `package.json`, `.nvmrc` or `.node-version` |
+| Python | `.python-version`, `runtime.txt` or `Pipfile` |
+| Go | the `go` line in `go.mod`, or `.go-version` |
+| Any | `mise.toml` or `.tool-versions` |
+
+Railpack resolves the version when it builds. It shortens a range to a version prefix: `22`, `22.x`, `^22.4.1` and `>=22` all become `22`. It then installs the newest release with that prefix that is at least 14 days old. So with a range, a rebuild picks up patch releases on its own, about two weeks after they come out, and stays on the same major version. An exact version, such as `22.4.0`, `~22.4.1` or Go's usual `go 1.23.4`, stays at that release until you change it. To get a patch sooner, set the exact version that fixes it.
+
+With a Dockerfile, raise the version in its `FROM` line instead, for example `node:22-slim`.
+
+## Base image
+
+The **Base image** tab lists packages of the operating system the image is built on, for example Debian's `openssl` or `libc6`. You didn't install them directly, so what you can do depends on how the image is built.
+
+**What "fixable" means here.** A fixed version means the OS distribution has published a patched package. It reaches your image only when the base image is rebuilt with it, and then your app is built again on that base image. A rebuild of your app on a base image that hasn't been updated yet doesn't help.
+
+### Apps built by Railpack
+
+Apps without a Dockerfile are built by [Railpack](/docs/concepts/build-pipeline), on a runtime base image that Railpack publishes. Each Railpack release uses one base image, and that image isn't rebuilt later. So the OS packages in your image are as current as the Railpack version your canette instance builds with, not as current as the day you built. That is why base-image findings can pile up while your own code has none.
+
+- **Operators** fix this for every app at once by keeping canette current: each canette release ships with a recent Railpack version. See [For operators](#for-operators).
+- **App owners** who can't wait can add a `Dockerfile` with a current base image, as below.
+
+### Apps with a Dockerfile
+
+You choose the base image in the `FROM` line, so you can update it yourself:
+
+- **Use a current tag.** Pin a supported release such as `node:22-slim` or `python:3.13-slim` rather than an old patch tag, and rebuild regularly so you get the latest build of that tag.
+- **Upgrade OS packages during the build.** For a Debian or Ubuntu base, `RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*` installs patches published since the base image was built.
+- **Use a smaller base.** A distroless, Alpine or `-slim` image has far fewer OS packages, so there is less to patch. A multi-stage build keeps compilers and build tools out of the image that runs.
+
+A smaller base often works well with [hardened mode](/docs/security/hardened-mode), which has recipes for common stacks.
+
+### Apps run from a Docker image
+
+canette scans the image you point it at, but doesn't build it. Fix the findings where the image is built: update its base image or dependencies, push a new image to your registry, then **Deploy new**.
+
+## No fix available yet
+
+A finding marked **no fix yet** has no patched version yet. By default (`security.scan.ignoreUnfixed: true`) such findings are listed but don't count towards failing the scan, because nobody can act on them yet.
+
+What to do:
+
+- Check whether your app actually uses the affected code. Many OS-package findings concern tools or libraries that a web app never runs.
+- If it does, and the severity is high, look for a workaround in the advisory (linked from the finding ID), or remove the package. A smaller base image often drops it.
+- Otherwise accept the risk for now, and look again after the next build. Fixes are published over time, and the finding then becomes fixable.
+
+## ECR basic scanning
+
+On an ECR registry, canette uses ECR basic scanning by default. It covers OS packages only and reports no fixed versions, so the dialog shows no **App dependencies** tab, nothing is marked fixable, and `get_scan_findings` returns a note saying so. Amazon Inspector (ECR enhanced scanning) adds both, and is configured on the registry in AWS.
+
+## For operators
+
+A few settings decide what users see, and how much of it they can fix:
+
+- **Keep canette current.** Each release pins a Railpack version (and its BuildKit frontend) and a Trivy version. [Upgrading](/docs/self-hosting/upgrading) brings newer base images for every app built by Railpack, which they pick up on their next build, and a newer scanner. Check the upgrade notes: a new Railpack version can change the OS release of the base image.
+- **Choose what fails a scan.** `security.scan.failSeverity` sets the severity at or above which findings count, `security.scan.ignoreUnfixed` whether findings without a fix count, and `security.scan.mandatory` whether a failed scan blocks the deployment. See [Build security](/docs/security/build-security#image-content).
+- **Mirror the scanner image** if your cluster can't pull from Docker Hub: `builder.trivyImage` sets it.

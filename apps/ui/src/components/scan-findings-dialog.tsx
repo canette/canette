@@ -21,6 +21,13 @@ const SEVERITY_VARIANT: Record<ScanSeverity, BadgeProps["variant"]> = {
 
 type Group = "lang-pkgs" | "os-pkgs"
 
+const FIX_DOCS_URL = "https://canette.dev/docs/security/fixing-vulnerabilities"
+
+const GROUP_DOCS_ANCHOR: Record<Group, string> = {
+  "lang-pkgs": "#app-dependencies",
+  "os-pkgs": "#base-image",
+}
+
 const GROUP_HINT: Record<Group, string> = {
   "lang-pkgs":
     "Dependencies of your app. Bump each package to its fixed version in your lockfile or manifest, then deploy.",
@@ -69,6 +76,7 @@ export function ScanFindingsDialog({
               )}
             </DialogDescription>
           )}
+          <DocsLink href={FIX_DOCS_URL}>How to fix vulnerabilities</DocsLink>
         </DialogHeader>
 
         <div className="flex flex-col gap-3 px-6 pb-6 min-h-0">
@@ -109,7 +117,10 @@ export function ScanFindingsDialog({
               </TabsList>
               {(["lang-pkgs", "os-pkgs"] as const).map((g) => (
                 <TabsContent key={g} value={g} className="flex flex-col gap-2 pt-3 min-h-0">
-                  <p className="text-[12.5px] text-muted-foreground">{GROUP_HINT[g]}</p>
+                  <p className="text-[12.5px] text-muted-foreground">
+                    {GROUP_HINT[g]}{" "}
+                    <DocsLink href={FIX_DOCS_URL + GROUP_DOCS_ANCHOR[g]}>How to fix these</DocsLink>
+                  </p>
                   <FindingList findings={g === "lang-pkgs" ? lang : os} fixInfo={data.fixInfo} />
                 </TabsContent>
               ))}
@@ -118,6 +129,14 @@ export function ScanFindingsDialog({
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function DocsLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="text-[12.5px] text-accent-text hover:underline inline-flex items-center gap-0.5 w-fit">
+      {children}<ExternalLink className="h-3 w-3" />
+    </a>
   )
 }
 
