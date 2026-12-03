@@ -45,11 +45,11 @@ Some findings are in the language runtime itself rather than in a package: Go's 
 | Language | Where Railpack reads the version |
 |----------|----------------------------------|
 | Node.js | `engines.node` in `package.json`, `.nvmrc` or `.node-version` |
-| Python | `.python-version`, or `runtime.txt` |
-| Go | the `go` and `toolchain` lines in `go.mod` |
+| Python | `.python-version`, `runtime.txt` or `Pipfile` |
+| Go | the `go` line in `go.mod`, or `.go-version` |
 | Any | `mise.toml` or `.tool-versions` |
 
-Railpack resolves a version range such as `22` or `>=22` to the newest matching release when it builds, so with a range a rebuild is enough to pick up a patch release. An exact version such as `22.4.0` stays at that release until you change it.
+Railpack resolves the version when it builds. It shortens a range to a version prefix: `22`, `22.x`, `^22.4.1` and `>=22` all become `22`. It then installs the newest release with that prefix that is at least 14 days old. So with a range, a rebuild picks up patch releases on its own, about two weeks after they come out, and stays on the same major version. An exact version, such as `22.4.0`, `~22.4.1` or Go's usual `go 1.23.4`, stays at that release until you change it. To get a patch sooner, set the exact version that fixes it.
 
 With a Dockerfile, raise the version in its `FROM` line instead, for example `node:22-slim`.
 
