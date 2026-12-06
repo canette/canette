@@ -34,21 +34,31 @@ export function DeploymentRow({
   redeploying = false,
 }: DeploymentRowProps) {
   const hasActions = showLogs || (d.status === "live" && !!onManifest) || (showSbom && d.hasSbom) || (!!onRedeploy && canRedeploy && !isCurrent)
+  const logsHref = `${appBase}/logs?mode=build&deployment=${d.id}`
+  // The whole row opens the deployment's build log: the commit message link's
+  // ::after stretches over the row (the "stretched link" pattern). Anything
+  // interactive in the row (scan badge, action buttons) sits above it with
+  // `relative z-10`, so it keeps its own click and hover.
   return (
-    <div className="flex items-center gap-3.5 px-6 py-3">
+    <div className="relative flex items-center gap-3.5 px-6 py-3 transition-colors hover:bg-muted/40">
       <StatusDot status={d.status} />
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
-          <span
-            className="text-[13px] font-medium truncate min-w-0 max-w-[45vw] sm:max-w-[320px] md:max-w-[420px]"
-            title={d.commitMessage || undefined}
+          <Link
+            href={logsHref}
+            className="text-[13px] font-medium truncate min-w-0 max-w-[45vw] sm:max-w-[320px] md:max-w-[420px] outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-accent-ring"
           >
-            {d.commitMessage || shortSha(d.commitSha)}
-          </span>
+            {/* Above the ::after so the full commit message still shows on hover. */}
+            <span className="relative z-10" title={d.commitMessage || undefined}>
+              {d.commitMessage || shortSha(d.commitSha)}
+            </span>
+          </Link>
           {isCurrent && (
             <span className="text-[10.5px] font-medium text-success-text bg-success-soft px-1.5 py-px rounded-sm shrink-0">Current</span>
           )}
-          <ScanBadge deployment={d} />
+          <span className="relative z-10 inline-flex shrink-0">
+            <ScanBadge deployment={d} />
+          </span>
         </div>
         <div className="text-[11.5px] text-tertiary font-mono truncate">
           {shortSha(d.commitSha)} · {timeAgo(d.createdAt)}
@@ -56,7 +66,7 @@ export function DeploymentRow({
       </div>
       <StatusLabel status={d.status} label={formatStatusLabel(d.status)} className="shrink-0" />
       {hasActions && (
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="relative z-10 flex items-center gap-1 shrink-0">
           {onRedeploy && canRedeploy && !isCurrent && (
             <Button size="sm" variant="outline" className="h-7 px-2" disabled={redeploying} onClick={() => onRedeploy(d.id)}>
               {redeploying ? "Redeploying…" : "Redeploy"}
@@ -64,7 +74,7 @@ export function DeploymentRow({
           )}
           {showLogs && (
             <Button size="sm" variant="ghost" className="h-7 px-2" asChild>
-              <Link href={`${appBase}/logs?mode=build&deployment=${d.id}`}>Logs</Link>
+              <Link href={logsHref}>Logs</Link>
             </Button>
           )}
           {d.status === "live" && onManifest && (
