@@ -195,7 +195,9 @@ echo "CAN_SCAN_SBOM=${SBOM_B64}"
 func (p *TrivyProvider) buildEnv(imageRef string) []corev1.EnvVar {
 	env := []corev1.EnvVar{
 		{Name: "IMAGE_REF", Value: imageRef},
-		{Name: "TRIVY_LOG_LEVEL", Value: "warn"},
+		// The DB download's progress bar redraws itself with carriage
+		// returns, which the build log stores as one unreadable line.
+		{Name: "TRIVY_NO_PROGRESS", Value: "true"},
 	}
 	if p.insecure {
 		env = append(env, corev1.EnvVar{Name: "TRIVY_INSECURE", Value: "true"})
