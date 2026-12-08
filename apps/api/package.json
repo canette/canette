@@ -16,9 +16,9 @@
   "dependencies": {
     "@canette/types": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "better-auth": "^1.7.28",
+    "better-auth": "^1.7.29",
     "hono": "4.13.23",
-    "jose": "^6.2.18",
+    "jose": "^6.2.19",
     "js-yaml": "^5.5.0",
     "kysely": "^0.29.8",
     "pg": "^8.23.1",
