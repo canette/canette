@@ -114,7 +114,7 @@ export default function HomePage() {
           </div>
 
           {/* Right: logo with glow */}
-          <div className="relative flex items-center justify-center py-8">
+          <div className="relative hidden items-center justify-center py-8 lg:flex">
             <div className="absolute h-64 w-64 rounded-full bg-[#ffdc64]/8 blur-3xl" />
             <CanetteLogo className="relative h-72 w-auto drop-shadow-2xl" />
           </div>
