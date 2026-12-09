@@ -6,9 +6,9 @@ This file contains shared instructions for coding agents working on canette. Rea
 
 ## What is canette?
 
-canette (Kubernetes Push-to-deploy Platform) is a lightweight internal PaaS that runs inside an existing Kubernetes cluster. It gives developers a Vercel-like push-to-deploy experience without requiring external services or platform expertise.
+canette (Kubernetes Push-to-deploy Platform) is a lightweight internal PaaS that runs inside an existing Kubernetes cluster. It gives anyone who builds software a Vercel-like push-to-deploy experience without requiring external services or platform expertise.
 
-The core user is a developer or designer who wants to host a demo, Storybook, or small internal service. They should be able to go from a Git repo to a live URL in under 2 minutes, with no Dockerfile and no Kubernetes knowledge.
+The core user is a "builder": a developer, designer, product manager or analyst, often working with an AI assistant, who wants to host a demo, prototype, internal tool or small service. They should be able to go from a Git repo (or an agent request over MCP) to a live URL in minutes, with no Dockerfile and no Kubernetes knowledge. The second user is the platform team that installs canette once and keeps an inventory of what runs. canette is for internal workloads, not a replacement for a production delivery platform.
 
 ---
 

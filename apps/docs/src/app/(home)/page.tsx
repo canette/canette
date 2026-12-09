@@ -1,7 +1,47 @@
 import Link from "next/link"
 import { InstallSnippet } from "@/components/install-snippet"
 import { CanetteLogo } from "@/components/canette-logo"
-import { features } from "@/data/features"
+import type { Metadata } from "next"
+import type { ReactNode } from "react"
+import { builderCard, features, platformCard, quickstart, steps } from "@/data/features"
+
+function AudienceCard({
+  title,
+  intro,
+  tags,
+  children,
+}: {
+  title: string
+  intro: string
+  tags: string[]
+  children: ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-5 rounded-xl border border-border bg-card p-6">
+      <div>
+        <h3 className="text-sm font-medium text-muted-foreground">{title}</h3>
+        <p className="mt-1 text-xl font-semibold tracking-tight">{intro}</p>
+      </div>
+      <div className="flex-1 rounded-lg border border-border bg-background p-4">{children}</div>
+      <div className="flex flex-wrap gap-2">
+        {tags.map((t) => (
+          <span
+            key={t}
+            className="rounded-full border border-[#ffdc64]/25 bg-[#ffdc64]/5 px-2.5 py-0.5 text-xs text-[#ffdc64]"
+          >
+            {t}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export const metadata: Metadata = {
+  title: "canette: self-hosted deploys for everyone who builds",
+  description:
+    "canette is an open-source internal PaaS for Kubernetes. Anyone in your company can deploy the apps they build, from a Git push or an AI agent, inside the cluster you already run.",
+}
 
 export default function HomePage() {
   return (
@@ -12,18 +52,20 @@ export default function HomePage() {
           {/* Left: text */}
           <div className="flex flex-col gap-6">
             <span className="inline-flex w-fit items-center rounded-full border border-[#ffdc64]/30 bg-[#ffdc64]/10 px-3 py-1 text-xs font-medium text-[#ffdc64]">
-              Fast and User-Friendly PaaS for Kubernetes
+              Open-source internal PaaS for Kubernetes
             </span>
             <h1 className="text-4xl font-bold tracking-tight lg:text-5xl leading-tight">
-              Easy deploys
+              Self-hosted deploys
               <br />
-              in your own cluster
+              for everyone who builds
             </h1>
             <p className="text-lg text-muted-foreground leading-relaxed">
-              canette is a lightweight deployment platform that runs inside any
-              Kubernetes cluster. Push a repository and get a live URL —
-              automatic build detection, instant webhook deploys, and
-              proven infrastructure behind the scenes.
+              canette turns a Git repository into a running app with its own
+              URL, inside the Kubernetes cluster you already operate. It's
+              ideal for the internal tools, dashboards, services and demos
+              people across your company build and rely on, whether they push
+              the code themselves or let an agent do it. No Dockerfile, YAML or
+              Kubernetes knowledge needed.
             </p>
             <div className="flex flex-wrap gap-3">
               <Link
@@ -72,10 +114,81 @@ export default function HomePage() {
           </div>
 
           {/* Right: logo with glow */}
-          <div className="relative flex items-center justify-center py-8">
+          <div className="relative hidden items-center justify-center py-8 lg:flex">
             <div className="absolute h-64 w-64 rounded-full bg-[#ffdc64]/8 blur-3xl" />
             <CanetteLogo className="relative h-72 w-auto drop-shadow-2xl" />
           </div>
+        </div>
+      </section>
+
+      {/* Audiences */}
+      <section className="border-t border-border">
+        <div className="mx-auto max-w-6xl px-6 py-20">
+          <h2 className="mb-12 text-center text-2xl font-bold tracking-tight">
+            Made for builders. Run by your platform team.
+          </h2>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <AudienceCard {...builderCard}>
+              <div className="flex flex-col gap-3 font-mono text-xs leading-relaxed">
+                {builderCard.chat.map((m, i) => (
+                  <div key={i} className="flex gap-3">
+                    <span
+                      className={
+                        m.who === "you"
+                          ? "w-10 shrink-0 text-[#ffdc64]"
+                          : "w-10 shrink-0 text-muted-foreground"
+                      }
+                    >
+                      {m.who}
+                    </span>
+                    <span className={m.who === "you" ? "text-foreground" : "text-foreground/70"}>
+                      {m.text}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </AudienceCard>
+            <AudienceCard {...platformCard}>
+              <table className="w-full font-mono text-xs">
+                <tbody>
+                  {platformCard.inventory.map((r) => (
+                    <tr key={r.app} className="border-b border-border/60 last:border-0">
+                      <td className="py-2 text-muted-foreground">{r.team}</td>
+                      <td className="py-2 text-foreground/90">{r.app}</td>
+                      <td className="py-2 text-right">
+                        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              r.status === "building" ? "bg-[#ffdc64] animate-pulse" : "bg-emerald-400"
+                            }`}
+                          />
+                          {r.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </AudienceCard>
+          </div>
+        </div>
+      </section>
+
+      {/* How it works */}
+      <section className="border-t border-border">
+        <div className="mx-auto max-w-6xl px-6 py-20">
+          <h2 className="mb-12 text-center text-2xl font-bold tracking-tight">
+            How it works
+          </h2>
+          <ol className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {steps.map((s, i) => (
+              <li key={s.title} className="flex flex-col gap-2 rounded-xl border border-border p-6">
+                <span className="font-mono text-sm text-[#ffdc64]">0{i + 1}</span>
+                <h3 className="font-semibold">{s.title}</h3>
+                <p className="text-sm text-muted-foreground leading-relaxed">{s.body}</p>
+              </li>
+            ))}
+          </ol>
         </div>
       </section>
 
@@ -83,7 +196,7 @@ export default function HomePage() {
       <section className="border-t border-border">
         <div className="mx-auto max-w-6xl px-6 py-20">
           <h2 className="mb-12 text-center text-2xl font-bold tracking-tight">
-            Everything you need to go from repo to running app
+            What you get
           </h2>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {features.map((f) => (
@@ -101,6 +214,38 @@ export default function HomePage() {
               </div>
             ))}
           </div>
+        </div>
+      </section>
+
+      {/* Get started */}
+      <section className="border-t border-border">
+        <div className="mx-auto max-w-6xl px-6 py-20">
+          <h2 className="mb-12 text-center text-2xl font-bold tracking-tight">
+            Get started
+          </h2>
+          <ol className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            {quickstart.map((q, i) => (
+              <li
+                key={q.title}
+                className="flex flex-col gap-3 rounded-xl border border-border bg-card p-6"
+              >
+                <span className="font-mono text-sm text-[#ffdc64]">0{i + 1}</span>
+                <h3 className="font-semibold">{q.title}</h3>
+                <p className="text-sm text-muted-foreground leading-relaxed">{q.body}</p>
+                {q.code && (
+                  <pre className="overflow-x-auto rounded-lg border border-border bg-background px-4 py-3 font-mono text-xs leading-relaxed text-foreground/90">
+                    <code>{q.code}</code>
+                  </pre>
+                )}
+                <Link
+                  href={q.href}
+                  className="mt-auto pt-2 text-sm font-medium text-[#ffdc64] hover:underline"
+                >
+                  {q.link} →
+                </Link>
+              </li>
+            ))}
+          </ol>
         </div>
       </section>
 
