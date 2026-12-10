@@ -15,7 +15,7 @@ Error: UPGRADE FAILED: server-side apply failed for object canette-system/canett
 
 ### Cause
 
-The `canette-controller` Deployment (since v1.4.0) and the `canette-builder` Deployment (since the release after v1.5.0) use the `Recreate` strategy, so two controllers or two builders never run side by side during an upgrade. Older chart versions used the default rolling update, and Kubernetes filled in `spec.strategy.rollingUpdate` on the live Deployment when it was created.
+The `canette-controller` Deployment (since v1.4.0) and the `canette-builder` Deployment (since v1.6.0) use the `Recreate` strategy, so two controllers or two builders never run side by side during an upgrade. Older chart versions used the default rolling update, and Kubernetes filled in `spec.strategy.rollingUpdate` on the live Deployment when it was created.
 
 Helm's server-side apply only removes fields Helm owns, and Helm never owned these defaults. So the upgrade sets `type: Recreate` but leaves `rollingUpdate` in place, and Kubernetes rejects the combination. Fresh installs are not affected.
 
