@@ -144,6 +144,7 @@ diagnostics() {
         printf 'Commit: %s\nStage: %s\n' "$sha" "$stage"
         kube --request-timeout=10s get gateway,httproute,pvc,jobs,pods -A -o wide
         kube --request-timeout=10s get gateway,httproute -A -o yaml
+        kube --request-timeout=10s get networkpolicy -A -o yaml
         kube --request-timeout=10s get events -A --sort-by=.metadata.creationTimestamp
         vm df -h /
         vm sudo journalctl -u canette-e2e-buildkit --no-pager -n 80
