@@ -103,6 +103,8 @@ fixture_egress() {
 # labelled like a build Job reaches the Git fixture (allowed by
 # buildkit.extraEgress) but not a listener on a private pod address, which an
 # unlabelled probe does reach, so a block isn't mistaken for a broken target.
+# Each target gets about 30 seconds before it counts as blocked: on K3s, a pod
+# that has only just started may not be reachable yet.
 # K3s enforces NetworkPolicy through its embedded kube-router.
 check_build_egress() {
     stage=build-egress
@@ -166,7 +168,12 @@ spec:
         - |
           apk add --no-cache netcat-openbsd >/dev/null || exit 1
           for t in $target:8080 fixture-git.$namespace.svc.cluster.local:2222; do
-            if nc -z -w 5 "\${t%:*}" "\${t##*:}"; then echo "\$t=open"; else echo "\$t=blocked"; fi
+            r=blocked
+            for i in 1 2 3 4 5 6; do
+              if nc -z -w 5 "\${t%:*}" "\${t##*:}"; then r=open; break; fi
+              sleep 1
+            done
+            echo "\$t=\$r"
           done
 YAML
         kube -n "$build_ns" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/$name" --timeout=180s >/dev/null ||
