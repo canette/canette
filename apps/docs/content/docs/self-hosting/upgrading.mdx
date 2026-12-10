@@ -44,7 +44,7 @@ If an upgrade fails, see [Install & Upgrade Issues](/docs/troubleshooting/helm-i
 
 Newest first. Only releases that need something from you are listed. For everything else, see the [release notes](https://github.com/canette/canette/releases).
 
-### Next release (after v1.5.0)
+### v1.6.0
 
 - **Patch the builder Deployment before upgrading.** The builder now uses `strategy: Recreate`, like the controller since v1.4.0. On clusters installed with an earlier chart, `helm upgrade` fails with `spec.strategy.rollingUpdate: Forbidden`, because Kubernetes filled in `rollingUpdate` when the Deployment was created and Helm won't remove a field it never owned. Patch the live Deployment once, then upgrade:
 
@@ -65,7 +65,7 @@ Newest first. Only releases that need something from you are listed. For everyth
 - **Trivy 0.77.** The default scanner image (`builder.trivyImage`) moves from `aquasec/trivy:0.73.0` to `0.77.0`. If you mirror the image or pin it in your values, update it.
 - **Builds running during the upgrade fail once.** The builder now uses `strategy: Recreate`, and a builder that is shut down queues its builds again. The v1.5.0 builder doesn't, so a build or scan running when the patch above or the upgrade stops it is marked failed when the new builder starts. To avoid that, patch and upgrade while no builds run, or deploy those apps again afterwards. Upgrades after this release start such builds again automatically.
 
-### Releases after v1.5.0: from v1.4.0 or earlier
+### v1.6.0 and later: from v1.4.0 or earlier
 
 v1.5.0 moved the deployment lifecycle to versioned app intents. The API records what each app should run, and the controller works from that record. v1.5.0 still understands deploys and Stops taken by API pods from v1.4.0 or earlier, which keep serving briefly during an upgrade's rollout. Later releases don't. Choose one of these:
 
