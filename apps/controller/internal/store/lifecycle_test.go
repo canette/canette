@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"canette.dev/controller/internal/config"
 )
 
 // lifecycleApp seeds app id with an intent and a runtime row, and returns the
@@ -570,5 +573,58 @@ func TestMarkReconciledRetiresStaleRollouts(t *testing.T) {
 	}
 	if r := runtimeOf(t, db, "app"); r.reconciled != 3 {
 		t.Errorf("reconciled %d, want 3", r.reconciled)
+	}
+}
+
+// A redeploy's canette_config is the app's stored config and its
+// repo_canette_config the repo file of the deployment it redeploys: the target
+// carries the one layered over the other (#404).
+func TestReadIntentLayersRepoConfig(t *testing.T) {
+	s, db := testStore(t)
+	ctx := context.Background()
+	for _, id := range []string{"redeploy", "built", "plain", "loosened"} {
+		addLifecycleApp(t, db, lifecycleApp{id: id, desired: "running", generation: 2, target: id + "-d", reconciled: 1},
+			[2]string{id + "-d", "pending_deployment"})
+	}
+	set := func(id string, stored, repo any) {
+		t.Helper()
+		if _, err := db.Exec(`UPDATE deployments SET canette_config = $1, repo_canette_config = $2 WHERE id = $3`,
+			stored, repo, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const repo = "healthcheck:\n  path: /healthz\nsecurity:\n  hardened: true\n"
+	set("redeploy-d", "replicas: 3\n", repo)
+	// The builder stored the merged result too: layering again changes nothing.
+	set("built-d", "replicas: 3\nhealthcheck:\n  path: /healthz\nsecurity:\n  hardened: true\n", repo)
+	set("plain-d", "replicas: 3\n", nil)
+	set("loosened-d", "security:\n  hardened: true\n", "security:\n  hardened: false\n")
+
+	for _, app := range []string{"redeploy", "built"} {
+		in, err := s.ReadIntent(ctx, app)
+		if err != nil || in == nil || in.TargetErr != nil {
+			t.Fatalf("%s: %+v, err %v, target err %v", app, in, err, in.TargetErr)
+		}
+		cfg, err := config.ParseRuntimeConfig(in.Target.CanetteConfig)
+		if err != nil {
+			t.Fatalf("%s: parse %q: %v", app, in.Target.CanetteConfig, err)
+		}
+		sec, _, err := config.ResolveSecurity(in.Target.CanetteConfig)
+		if err != nil {
+			t.Fatalf("%s: security: %v", app, err)
+		}
+		if cfg.Replicas == nil || *cfg.Replicas != 3 || cfg.Healthcheck == nil || cfg.Healthcheck.Path != "/healthz" || sec == nil {
+			t.Errorf("%s: effective config %q, want replicas 3, the repo's healthcheck and hardened mode", app, in.Target.CanetteConfig)
+		}
+	}
+
+	in, err := s.ReadIntent(ctx, "plain")
+	if err != nil || in.TargetErr != nil || in.Target.CanetteConfig != "replicas: 3\n" {
+		t.Errorf("plain: config %q, err %v, target err %v; want the stored config unchanged", in.Target.CanetteConfig, err, in.TargetErr)
+	}
+
+	in, err = s.ReadIntent(ctx, "loosened")
+	if err != nil || in.TargetErr == nil || !strings.Contains(in.TargetErr.Error(), "security.hardened: false") {
+		t.Errorf("loosened: target err %v (err %v), want the hardened-mode override refused", in.TargetErr, err)
 	}
 }

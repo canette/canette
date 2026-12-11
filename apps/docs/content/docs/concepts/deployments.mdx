@@ -76,7 +76,7 @@ The app page exposes up to three deploy actions depending on the app's current s
 
 ### Redeploy
 
-Creates a new deployment record that reuses the **same image** as the current deployment, skipping the build. Settings (port, environment variables, secrets) are read fresh when you click it, so any changes you saved since the last deploy are picked up without requiring a rebuild.
+Creates a new deployment record that reuses the **same image** as the current deployment, skipping the build. Settings (port, environment variables, secrets) are read fresh when you click it, so any changes you saved since the last deploy are picked up without requiring a rebuild. The repository's `canette.yaml` is the one the redeployed deployment was built with, layered over the app's stored canette config as it is now, the same way as after a build. A deployment built with canette v1.6.0 or earlier has no record of its `canette.yaml`, so its redeploy uses the stored config alone; rebuild once to change that.
 
 Use **Redeploy** when:
 - You changed an environment variable, secret, or port and want to apply it to the running app

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"canette.dev/lib/canetteyaml"
 )
 
 // An app's lifecycle is driven by its intent (app_intents, written by the
@@ -209,19 +211,29 @@ func (s *Store) ReadIntent(ctx context.Context, appID string) (*Intent, error) {
 
 func (s *Store) loadTarget(ctx context.Context, in *Intent, id string) error {
 	d := DeployingDeployment{ID: id}
-	var digest, sha, snapshotJSON, canetteConfig sql.NullString
+	var digest, sha, snapshotJSON, canetteConfig, repoConfig sql.NullString
 	err := s.db.QueryRowContext(ctx, `
-		SELECT app_id, status, image_digest, commit_sha, deployment_snapshot, canette_config
+		SELECT app_id, status, image_digest, commit_sha, deployment_snapshot, canette_config, repo_canette_config
 		FROM deployments WHERE id = $1`, id).
-		Scan(&d.AppID, &in.TargetStatus, &digest, &sha, &snapshotJSON, &canetteConfig)
+		Scan(&d.AppID, &in.TargetStatus, &digest, &sha, &snapshotJSON, &canetteConfig, &repoConfig)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // deleted with its app since the intent was read
 	}
 	if err != nil {
 		return fmt.Errorf("load target deployment: %w", err)
 	}
-	d.ImageDigest, d.CommitSha, d.CanetteConfig = digest.String, sha.String, canetteConfig.String
+	d.ImageDigest, d.CommitSha = digest.String, sha.String
 	in.TargetErr = d.parseSnapshot(snapshotJSON.String)
+	// A redeploy pairs the repo's canette.yaml from the deployment it
+	// redeploys with the app's stored config as it was at trigger time, so
+	// the repo file is layered over it here (#404). For a deployment the
+	// builder merged, this layers the same file over its own result, which
+	// changes nothing.
+	effective, err := canetteyaml.LayerRepoConfig(canetteConfig.String, repoConfig.String)
+	if err != nil && in.TargetErr == nil {
+		in.TargetErr = fmt.Errorf("canette.yaml: %w", err)
+	}
+	d.CanetteConfig = effective
 	in.Target = &d
 	return nil
 }

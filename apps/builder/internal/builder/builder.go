@@ -41,7 +41,7 @@ type Storer interface {
 	Requeue(ctx context.Context, deploymentID string) (bool, error)
 	FailAbandoned(ctx context.Context, errMsg string) ([]string, error)
 	GetGitCredential(ctx context.Context, id string) (*store.GitCredential, error)
-	SetDeploymentCanetteConfig(ctx context.Context, deploymentID, yamlContent string) error
+	SetDeploymentCanetteConfig(ctx context.Context, deploymentID, effective, repo string) error
 	UpdateCommitSha(ctx context.Context, deploymentID, sha string) error
 	MarkScanning(ctx context.Context, deploymentID, scanJobName string) error
 	SetScanResults(ctx context.Context, deploymentID, scanStatus, scanSummary, findings, sbom string) error
@@ -145,26 +145,15 @@ func (b *Builder) logReplaced(ctx context.Context, log *zap.Logger, deploymentID
 	_ = b.store.AppendLog(ctx, deploymentID, "stdout", "[canette] "+what+" cancelled: a newer deployment or a Stop replaced it")
 }
 
-// effectiveCanetteConfig merges the repository's canette.yaml over the app's
+// effectiveCanetteConfig layers the repository's canette.yaml over the app's
 // stored canette config (dep.CanetteConfig, read from the database, never from
 // the build pod) field by field, so a repo file that omits a field, such as the
 // security block, doesn't drop the stored value. It fails when the repo file
 // loosens hardened mode the stored config turns on, or the two can't be
-// combined.
+// combined. See canetteyaml.LayerRepoConfig, which the controller runs again
+// at deploy time.
 func effectiveCanetteConfig(dep store.PendingDeployment, repo string) (string, error) {
-	if err := canetteyaml.CheckSecurityOverride(dep.CanetteConfig, repo); err != nil {
-		return "", err
-	}
-	// Fails closed: falling back to either layer alone could drop settings,
-	// hardened mode among them, that the other one sets.
-	merged, err := canetteyaml.MergeConfig(dep.CanetteConfig, repo)
-	if err != nil {
-		return "", fmt.Errorf("could not combine the repository's canette.yaml with the app's canette config: %w", err)
-	}
-	if err := canetteyaml.CheckMergedSecurity(dep.CanetteConfig, merged); err != nil {
-		return "", err
-	}
-	return merged, nil
+	return canetteyaml.LayerRepoConfig(dep.CanetteConfig, repo)
 }
 
 // cleanupTimeout bounds the writes and deletes a build makes after its
@@ -549,19 +538,24 @@ func (b *Builder) build(ctx context.Context, dep store.PendingDeployment) {
 
 	// 7. Layer the repo's canette.yaml, if the build found one, over the
 	// app's stored canette config, for the controller to read at deploy time.
+	// The repo file is stored too, so a redeploy can layer it over the app's
+	// stored config as it is then (#404). A config that can't be read or
+	// stored fails the build: deploying the stored config alone would drop
+	// what the repo file sets, hardened mode among it.
 	if capturedCanetteConfigB64 != "" {
 		decoded, decErr := base64Decode(capturedCanetteConfigB64)
 		if decErr != nil {
-			log.Warn("could not decode canette config from build logs", zap.Error(decErr))
-		} else {
-			effective, err := effectiveCanetteConfig(dep, string(decoded))
-			if err != nil {
-				lastErr = err
-				return
-			}
-			if err := b.store.SetDeploymentCanetteConfig(ctx, dep.ID, effective); err != nil {
-				log.Warn("failed to store canette config", zap.Error(err))
-			}
+			lastErr = fmt.Errorf("could not read the repository's canette.yaml from the build: %w", decErr)
+			return
+		}
+		effective, err := effectiveCanetteConfig(dep, string(decoded))
+		if err != nil {
+			lastErr = err
+			return
+		}
+		if err := b.store.SetDeploymentCanetteConfig(ctx, dep.ID, effective, string(decoded)); err != nil {
+			lastErr = fmt.Errorf("could not store the canette config: %w", err)
+			return
 		}
 	}
 

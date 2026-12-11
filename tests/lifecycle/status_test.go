@@ -75,10 +75,10 @@ func testPartialReplicas(t *testing.T) {
 // attempt is failed, the live deployment is still the previous one, and
 // Kubernetes reports only its pods as serving (#332). The new pods crash on
 // a command stored in the app's config; the rolling update keeps the old pod
-// until a new one is available. The stored config also carries the fixture's
-// readiness probe: a redeploy runs the stored config only, without the
-// repository's canette.yaml, and without a probe a pod that starts and then
-// exits counts as available and replaces the old one.
+// until a new one is available. That takes the fixture's readiness probe,
+// which only its canette.yaml sets: without a probe, a pod that starts and then
+// exits counts as available and replaces the old one. So this also checks that
+// a redeploy keeps the repository's canette.yaml (#404).
 func testFailedRolloutOldServing(t *testing.T) {
 	p := newProject(t, "rollout-fail")
 	a := newApp(t, p, "web")
@@ -86,13 +86,7 @@ func testFailedRolloutOldServing(t *testing.T) {
 	live := deployLive(t, a)
 	waitServingOnly(t, a, live.ID, statusTimeout)
 
-	setCanetteConfig(t, a, `runtime:
-  command: ["sh", "-c", "exit 3"]
-healthcheck:
-  path: /
-  initial_delay: 1
-  period: 2
-`)
+	setCanetteConfig(t, a, "runtime:\n  command: [\"sh\", \"-c\", \"exit 3\"]\n")
 	attempt := redeploy(t, live)
 	failed := waitDeployment(t, a, attempt.ID, "failed", deployTimeout)
 	if !strings.Contains(failed.ErrorMessage, "rollout failed") {

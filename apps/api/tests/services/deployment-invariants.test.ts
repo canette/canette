@@ -161,3 +161,51 @@ describe("migration 000024", () => {
     await expect(addDeployment(db, "app-single", "pending_deployment")).rejects.toThrow()
   })
 })
+
+describe("a redeploy keeps the repository's canette.yaml (#404)", () => {
+  const db = createTestDb()
+
+  beforeAll(async () => {
+    await runMigrations(db, migrationsDir)
+    await seed(db)
+  })
+
+  async function built(slug: string, repoConfig: string | null) {
+    const app = await createApp(db, "projId", "userId", {
+      name: slug, slug, sourceType: "git", gitUrl: "https://github.com/example/repo",
+      canetteConfig: "replicas: 2\n",
+    })
+    const id = await addDeployment(db, app.id, "live", { imageDigest: "registry/app@sha256:abc" })
+    // As the builder leaves it: the merged result, and the repo file on its own.
+    await db.updateTable("deployments")
+      .set({ canette_config: repoConfig ? `replicas: 2\n${repoConfig}` : "replicas: 2\n", repo_canette_config: repoConfig })
+      .where("id", "=", id).execute()
+    return { app, id }
+  }
+
+  async function configOf(id: string) {
+    return db.selectFrom("deployments").select(["canette_config", "repo_canette_config"])
+      .where("id", "=", id).executeTakeFirstOrThrow()
+  }
+
+  it("copies the repo file and takes the app's current stored config", async () => {
+    const repo = "healthcheck:\n  path: /healthz\nsecurity:\n  hardened: true\n"
+    const { app, id } = await built("redeploy-repo-config", repo)
+    await db.updateTable("apps").set({ canette_config: "replicas: 3\n" }).where("id", "=", app.id).execute()
+
+    const again = await redeployDeployment(db, id, "userId")
+    // The controller layers repo_canette_config over canette_config.
+    expect(await configOf(again!.id)).toEqual({ canette_config: "replicas: 3\n", repo_canette_config: repo })
+
+    // A redeploy of the redeploy, once it went live, keeps it too.
+    await db.updateTable("deployments").set({ status: "live" }).where("id", "=", again!.id).execute()
+    const third = await redeployDeployment(db, again!.id, "userId")
+    expect((await configOf(third!.id)).repo_canette_config).toBe(repo)
+  })
+
+  it("leaves it empty for a deployment built without one", async () => {
+    const { id } = await built("redeploy-no-repo-config", null)
+    const again = await redeployDeployment(db, id, "userId")
+    expect(await configOf(again!.id)).toEqual({ canette_config: "replicas: 2\n", repo_canette_config: null })
+  })
+})

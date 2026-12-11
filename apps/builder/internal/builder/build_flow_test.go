@@ -78,7 +78,7 @@ func (f *fakeStore) FailAbandoned(_ context.Context, _ string) ([]string, error)
 func (f *fakeStore) GetGitCredential(_ context.Context, _ string) (*store.GitCredential, error) {
 	return f.credential, nil
 }
-func (f *fakeStore) SetDeploymentCanetteConfig(_ context.Context, _, _ string) error { return nil }
+func (f *fakeStore) SetDeploymentCanetteConfig(_ context.Context, _, _, _ string) error { return nil }
 func (f *fakeStore) UpdateCommitSha(_ context.Context, _, _ string) error            { return nil }
 func (f *fakeStore) MarkScanning(_ context.Context, _, _ string) error               { return nil }
 func (f *fakeStore) SetScanResults(_ context.Context, _, _, _, _, _ string) error    { return nil }
