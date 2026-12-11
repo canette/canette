@@ -367,6 +367,16 @@ TOML
         --config "$tools/buildkitd.toml" --root /var/lib/canette-e2e/build-cache --addr "$socket"
 fi
 timeout 45 "$tools/bin/buildctl" --addr "$socket" --wait debug workers
+
+# The cache lives in K3s's containerd as leases, which image pruning can't
+# free, and the daemon's GC let it grow past maxUsedSpace across runs until
+# the node hit DiskPressure. Trim it to keep the newest layers warm. This runs
+# before the builds, not after: on a reused VM the cache from earlier runs
+# would otherwise fill the disk while the images build, and the kubelet's
+# image garbage collection then removes images built moments ago, which can't
+# be pulled again from the placeholder registry (#407).
+printf '\nPruning the platform build cache to 3 GB\n'
+"$tools/bin/buildctl" --addr "$socket" prune --keep-storage 3000 >/dev/null
 cd "$source_dir"
 for image in "$@"; do
     ref="$image_repo/${image%%:*}:$tag"
@@ -378,13 +388,6 @@ for image in "$@"; do
     timeout 15 bash -c 'until k3s crictl inspecti "$1" >/dev/null 2>&1; do sleep 1; done' -- "$ref" ||
         { printf 'K3s containerd could not see %s\n' "$ref" >&2; exit 1; }
 done
-
-# The cache lives in K3s's containerd as leases, which image pruning can't
-# free, and the daemon's GC let it grow past maxUsedSpace across runs until
-# the node hit DiskPressure. Trim it to keep the newest layers warm while
-# leaving room for the run's own builds (railpack, Trivy).
-printf '\nPruning the platform build cache to 3 GB\n'
-"$tools/bin/buildctl" --addr "$socket" prune --keep-storage 3000 >/dev/null
 GUEST
 
 guest_registry_reachable() {
