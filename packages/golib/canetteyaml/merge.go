@@ -109,6 +109,35 @@ func mergeMaps(base, override map[string]any) map[string]any {
 	return out
 }
 
+// LayerRepoConfig returns the effective canette config: the repository's
+// canette.yaml (repo) layered over the app's stored canette config (stored)
+// with MergeConfig, after checking that the repo file doesn't loosen hardened
+// mode the stored config turns on, and that the result keeps it. The builder
+// runs it after a build, and the controller again at deploy time, because a
+// redeploy runs no build and pairs the repo file of the deployment it
+// redeploys with the app's current stored config (#404). An empty repo returns
+// stored unchanged.
+//
+// Layering the same repo file twice gives the same result as once, so the
+// controller can layer it over a canette config the builder already merged.
+// An error fails the deployment: never fall back to one side alone.
+func LayerRepoConfig(stored, repo string) (string, error) {
+	if strings.TrimSpace(repo) == "" {
+		return stored, nil
+	}
+	if err := CheckSecurityOverride(stored, repo); err != nil {
+		return "", err
+	}
+	merged, err := MergeConfig(stored, repo)
+	if err != nil {
+		return "", fmt.Errorf("could not combine the repository's canette.yaml with the app's canette config: %w", err)
+	}
+	if err := CheckMergedSecurity(stored, merged); err != nil {
+		return "", err
+	}
+	return merged, nil
+}
+
 // CheckSecurityOverride returns an error when the repository's canette.yaml
 // explicitly loosens hardened mode that the stored canette config turns on.
 // Either source can turn hardened mode on, and MergeConfig keeps it on when the

@@ -72,8 +72,13 @@ type DeployingDeployment struct {
 	CommitSha      string
 	SourceType     string // "git" | "image"
 	DeploymentType string // "web" | "private" | "cronjob"
-	CanetteConfig  string // deployments.canette_config — snapshotted from apps at creation, overwritten by builder if repo has canette.yaml
-	snapshot       deploymentSnapshot
+	// CanetteConfig is the effective canette config: deployments.canette_config
+	// (the app's stored config, which the builder overwrites with the repo's
+	// canette.yaml layered over it) with deployments.repo_canette_config
+	// layered over it by loadTarget. A redeploy runs no build, so this is how
+	// it keeps the repo file of the deployment it redeploys (#404).
+	CanetteConfig string
+	snapshot      deploymentSnapshot
 }
 
 // parseSnapshot fills d's snapshot and the fields taken from it. A deployment

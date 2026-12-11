@@ -166,3 +166,69 @@ func TestCheckMergedSecurity(t *testing.T) {
 		})
 	}
 }
+
+func TestLayerRepoConfig(t *testing.T) {
+	t.Run("an empty repo file returns the stored config unchanged", func(t *testing.T) {
+		stored := "# kept\nreplicas: 2\n"
+		for _, repo := range []string{"", "  \n"} {
+			got, err := LayerRepoConfig(stored, repo)
+			if err != nil || got != stored {
+				t.Errorf("LayerRepoConfig(stored, %q) = %q, %v; want stored unchanged", repo, got, err)
+			}
+		}
+	})
+
+	t.Run("a redeploy keeps the repo file and takes the current stored config", func(t *testing.T) {
+		// The stored config changed since the build; the repo file is the
+		// one the redeployed deployment was built from.
+		stored := "replicas: 3\n"
+		repo := "healthcheck:\n  path: /healthz\nsecurity:\n  hardened: true\n"
+		got, err := LayerRepoConfig(stored, repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "replicas: 3\nhealthcheck:\n  path: /healthz\nsecurity:\n  hardened: true\n"
+		if !reflect.DeepEqual(mustDecode(t, got), mustDecode(t, want)) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a repo file that turns hardened mode off fails", func(t *testing.T) {
+		_, err := LayerRepoConfig("security:\n  hardened: true\n", "security:\n  hardened: false\n")
+		if err == nil || !strings.Contains(err.Error(), "security.hardened: false") {
+			t.Errorf("err = %v, want the hardened-mode override refused", err)
+		}
+	})
+
+	t.Run("a side that isn't a mapping fails", func(t *testing.T) {
+		if _, err := LayerRepoConfig("replicas: 2\n", "- a\n- b\n"); err == nil {
+			t.Error("err = nil, want an error for a repo file that is a list")
+		}
+	})
+
+	// The builder stores the merged result in canette_config, and the
+	// controller layers the same repo file over it again.
+	t.Run("layering the same repo file twice equals once", func(t *testing.T) {
+		for _, c := range []struct{ stored, repo string }{
+			{"replicas: 2\n", "build:\n  dockerfile: Dockerfile.prod\n"},
+			{"env:\n  A: stored\n  B: stored\n", "env:\n  B: repo\n  C: repo\n"},
+			{"runtime:\n  command: [node, a.js]\n", "runtime:\n  command: [node, b.js]\n"},
+			{"security:\n  hardened: true\nreplicas: 2\n", "security:\nreplicas: ~\n"},
+			{"replicas: 2\n", "security:\n  hardened: true\n  writable_paths: []\n"},
+			{"security:\n  hardened: true\n", "security:\n  read_only_root_filesystem: true\n  user: 1000\n"},
+			{"", "healthcheck:\n  path: /\n"},
+		} {
+			once, err := LayerRepoConfig(c.stored, c.repo)
+			if err != nil {
+				t.Fatalf("LayerRepoConfig(%q, %q): %v", c.stored, c.repo, err)
+			}
+			twice, err := LayerRepoConfig(once, c.repo)
+			if err != nil {
+				t.Fatalf("LayerRepoConfig(%q, %q) a second time: %v", once, c.repo, err)
+			}
+			if !reflect.DeepEqual(mustDecode(t, once), mustDecode(t, twice)) {
+				t.Errorf("stored %q, repo %q: once %q, twice %q", c.stored, c.repo, once, twice)
+			}
+		}
+	})
+}

@@ -374,6 +374,10 @@ export async function stopApp(
 // redeployDeployment creates a new deployment row reusing the already-built image
 // without triggering a new build. A fresh snapshot is built from current app state
 // so that any changes to env vars, ports, or admin settings are picked up.
+// canette_config is the app's current stored config, and repo_canette_config
+// the repository's canette.yaml the redeployed deployment was built with: the
+// controller layers the one over the other (#404), so the repo file's settings,
+// hardened mode among them, survive a redeploy without a build.
 // Verifies access via deployment → app → project → team membership.
 export async function redeployDeployment(
   db: DB,
@@ -385,7 +389,7 @@ export async function redeployDeployment(
     .innerJoin("apps as a", "a.id", "d.app_id")
     .innerJoin("projects as p_access", "p_access.id", "a.project_id")
     .innerJoin("team_members as tm", "tm.team_id", "p_access.team_id")
-    .select(["d.id", "d.app_id", "d.status", "d.image_digest", "d.commit_sha", "d.commit_message"])
+    .select(["d.id", "d.app_id", "d.status", "d.image_digest", "d.commit_sha", "d.commit_message", "d.repo_canette_config"])
     .where("d.id", "=", deploymentId)
     .where("tm.user_id", "=", userId)
     .executeTakeFirst()
@@ -426,6 +430,7 @@ export async function redeployDeployment(
     image_digest: access.image_digest,
     triggered_by: userId,
     canette_config: canetteConfig,
+    repo_canette_config: access.repo_canette_config,
     deployment_snapshot: snapshot,
     created_at: now,
     updated_at: now,

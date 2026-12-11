@@ -132,7 +132,13 @@ export interface Database {
     scan_status: string | null
     scan_summary: string | null
     applied_manifest: string | null
+    // The stored config, with the repository's canette.yaml layered over it
+    // once the builder has run.
     canette_config: string | null
+    // The repository's canette.yaml as the build found it, written by the
+    // builder and copied by a redeploy (#404). The controller layers it over
+    // canette_config.
+    repo_canette_config: string | null
     deployment_snapshot: string | null
     claimed_at: string | null
     // Only cleared, for v1.5.0 during an upgrade or a rollback (see
