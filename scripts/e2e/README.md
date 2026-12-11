@@ -48,14 +48,14 @@ The script finds the kubeconfig exported by Lima when `KUBECONFIG` is unset. If 
 
 ## Lifecycle scenarios
 
-`--lifecycle` runs the Go tests in [`tests/lifecycle`](../../tests/lifecycle) against the release the smoke test installed (issue #330). They crash the controller at set points, stop and redeploy apps, rename projects and cut the controller off from Kubernetes, then check what the API, MCP and Kubernetes report. Lima and Linux K3s only. The run needs Go and takes about 30 minutes on top of the smoke test, mostly waiting for claims to expire.
+`--lifecycle` runs the Go tests in [`tests/lifecycle`](../../tests/lifecycle) against the release the smoke test installed (issue #330). They crash the controller at set points, stop and redeploy apps, rename projects and cut the controller off from Kubernetes, then check what the API, MCP and Kubernetes report. Lima and Linux K3s only. The run needs Go and takes about 55 minutes on top of the smoke test, mostly waiting for builds, claims to expire and the controller's status reads.
 
 ```sh
 ./scripts/e2e/macos-lima.sh --lifecycle
 LIFECYCLE_RUN='TestControllerCrash/after-claim' ./scripts/e2e/macos-lima.sh --lifecycle --keep
 ```
 
-`LIFECYCLE_RUN` is passed to `go test -run`, and `LIFECYCLE_TIMEOUT` (default `60m`) to `-timeout`. `LIFECYCLE_LONG=1` adds the checks that wait out the API's 10-minute stale window, about 25 minutes more. The test output is saved with the failure diagnostics.
+`LIFECYCLE_RUN` is passed to `go test -run`, and `LIFECYCLE_TIMEOUT` (default `90m`) to `-timeout`. `LIFECYCLE_LONG=1` adds the checks that wait out the API's 10-minute stale window, about 25 minutes more. The test output is saved with the failure diagnostics.
 
 | Test | Checks |
 | --- | --- |
@@ -68,10 +68,14 @@ LIFECYCLE_RUN='TestControllerCrash/after-claim' ./scripts/e2e/macos-lima.sh --li
 | `TestStopDuringBuildThenRedeploy` | A build stopped while it runs is cancelled and ends `superseded`, and nothing is rolled out. A new deploy (or a redeploy, if the build had finished) goes live. |
 | `TestDeployDuringBuild` | A deploy while a build runs cancels that build (`superseded`), and the newer deploy goes live. |
 | `TestDeployDuringRollout` | A deploy while a rollout runs lets the rollout finish, then replaces it once the newer build is ready (the earlier one ends `superseded`). |
-| `TestSlugReuseAfterDelete`, `TestVolumeRecreateSameName` | Skipped until [#333](https://github.com/canette/canette/issues/333). |
-| `TestStatus` | Skipped until [#332](https://github.com/canette/canette/issues/332) and [#334](https://github.com/canette/canette/issues/334). |
+| `TestSlugReuseAfterDelete` | While a deleted app's PVC is held terminating (a test finalizer), creating an app with its slug is refused with what the cleanup waits for. Objects created as a later app with the same slug would have them (same names and slug label, another app id) survive the cleanup's retries and its end (same UIDs), and the slug is free once the PVC is gone. The API reserves the slug while the cleanup is queued, so a real later app can't take it sooner. |
+| `TestVolumeRecreateSameName` | A PVC volume removed while its pod mounts it stays terminating. One added on the same path meanwhile is named `data-2` and labelled with its own volume id. After a redeploy the old PVC is gone and the new one is the app's only PVC (same UID). |
+| `TestStatus/partial-replicas` | With 2 replicas, a pod quota and one pod deleted, the app reports 1 of 2 replicas available with one pod serving, stays healthy and answers. It reports 2 of 2 again once the quota is gone. |
+| `TestStatus/failed-rollout-old-serving` | A redeploy whose pods crash fails, Kubernetes keeps its template, and the previous deployment stays live: MCP's `liveDeployment` and `kubernetesStatus.serving` both name it, and the URL answers. |
+| `TestStatus/httproute-rejected` | With the Gateway's listeners limited to namespaces without a test label, and the app's namespace labelled, a redeploy fails with the Gateway's reason and the previous deployment stays live. Once the Gateway is restored, a redeploy goes live. |
+| `TestStatus/cronjob-never-run` | A CronJob scheduled once a year is live, present, not suspended, never scheduled and has no Job, and isn't reported unhealthy. |
 
-The failpoints are set through the chart value `controller.failpoints`, with `helm upgrade --reuse-values`, which restarts the controller. Every project the tests create has a slug starting with the run's `smoke-<id>` project, so cleanup removes it with the run.
+`TestStatus/httproute-rejected` changes the run's Gateway (`listeners[].allowedRoutes.namespaces`) and puts it back when it ends. The failpoints are set through the chart value `controller.failpoints`, with `helm upgrade --reuse-values`, which restarts the controller. Every project the tests create has a slug starting with the run's `smoke-<id>` project, so cleanup removes it with the run.
 
 ## Linux K3s and CI
 

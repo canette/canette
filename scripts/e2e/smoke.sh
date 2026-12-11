@@ -535,8 +535,9 @@ run_lifecycle_tests() {
         --arg chartDir "$chart_dir" --arg domain "$domain" --arg uiHost "$ui_host" --arg nodeIP "$node_ip" \
         --arg caFile "$ca" --arg email "$email" --arg password "$password" --arg teamID "$team_id" \
         --arg credentialID "$credential_id" --arg gitURL "$git_url" --arg projectSlugPrefix "$project_slug" \
+        --arg gatewayName "$gateway_name" --arg gatewayNamespace "$gateway_namespace" \
         '$ARGS.named' >"$run_env"
-    local args=(test -tags lifecycle -count=1 -timeout "${LIFECYCLE_TIMEOUT:-60m}" -v)
+    local args=(test -tags lifecycle -count=1 -timeout "${LIFECYCLE_TIMEOUT:-90m}" -v)
     [[ -z "${LIFECYCLE_RUN:-}" ]] || args+=(-run "$LIFECYCLE_RUN")
     (cd "$repo/tests/lifecycle" && LIFECYCLE_ENV="$run_env" go "${args[@]}" ./...) 2>&1 |
         tee "$work/lifecycle.log"

@@ -85,7 +85,7 @@ func TestControllerCrash(t *testing.T) {
 		// The cleanup was not recorded, so it is still pending: the slug
 		// stays taken until the claim expires and the retry succeeds.
 		requireSlugPending(t, p, a.Slug)
-		waitControllerLog(t, cleanupRetryTimeout, "deleted app resources", `"namespace":"`+ns+`"`)
+		waitControllerLog(t, cleanupRetryTimeout, `"msg":"deleted app resources"`, `"namespace":"`+ns+`"`)
 		if left := appObjectsLeft(t, ns, a.Slug); len(left) > 0 {
 			t.Errorf("objects of deleted app %s left in %s: %v", a.Slug, ns, left)
 		}
@@ -148,19 +148,25 @@ func requireServing(t *testing.T, a app) {
 // refused because a deleted app's cleanup is still pending.
 func requireSlugPending(t *testing.T, p project, slug string) {
 	t.Helper()
-	status, body, err := api.raw(http.MethodPost, "/api/v1/projects/"+p.ID+"/apps", map[string]any{
-		"name": slug, "slug": slug, "sourceType": "git", "deploymentType": "web",
-		"gitUrl": env.GitURL, "gitBranch": "main", "gitCredentialId": env.CredentialID, "port": 8080,
-	})
+	status, msg, err := tryCreateApp(p, slug)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if status != http.StatusConflict || !strings.Contains(msg, "still being cleaned up") {
+		t.Errorf("creating app %s during its cleanup: HTTP %d %s, want 409 still being cleaned up", slug, status, msg)
+	}
+}
+
+// tryCreateApp asks the API to create a web app with the slug, and returns the
+// HTTP status and, for an error, the API's message.
+func tryCreateApp(p project, slug string) (int, string, error) {
+	status, body, err := api.raw(http.MethodPost, "/api/v1/projects/"+p.ID+"/apps", appBody(slug))
+	if err != nil {
+		return 0, "", err
+	}
 	var e struct {
-		Code  string `json:"code"`
 		Error string `json:"error"`
 	}
 	_ = json.Unmarshal(body, &e)
-	if status != http.StatusConflict || !strings.Contains(e.Error, "still being cleaned up") {
-		t.Errorf("creating app %s during its cleanup: HTTP %d %s, want 409 still being cleaned up", slug, status, body)
-	}
+	return status, e.Error, nil
 }
