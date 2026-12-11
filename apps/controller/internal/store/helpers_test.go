@@ -9,25 +9,13 @@ import (
 	"canette.dev/controller/internal/storetest"
 )
 
-// testStore returns a store on a new schema with every migration applied and
+// testStore returns a store on a new copy of the migrated test database, with
 // storetest.SeedProject's rows (see storetest for how to run these tests).
 func testStore(t *testing.T) (*Store, *sql.DB) {
 	t.Helper()
 	db := storetest.DB(t)
 	return New(db, zap.NewNop()), db
 }
-
-func testSchema(t *testing.T) *sql.DB { return storetest.Schema(t) }
-
-func migrationFiles(t *testing.T, direction string) []string {
-	return storetest.MigrationFiles(t, direction)
-}
-
-func applyMigrations(t *testing.T, db *sql.DB, files []string) {
-	storetest.ApplyMigrations(t, db, files)
-}
-
-func seedProject(t *testing.T, db *sql.DB) { storetest.SeedProject(t, db) }
 
 func deploymentState(t *testing.T, db *sql.DB, id string) (status, errMsg string, claimedAt sql.NullTime) {
 	t.Helper()
