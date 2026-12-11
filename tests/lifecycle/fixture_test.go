@@ -30,6 +30,36 @@ type app struct {
 	RuntimeHealth          string `json:"runtimeHealth"`
 	RuntimeHealthReason    string `json:"runtimeHealthReason"`
 	RuntimeHealthUpdatedAt string `json:"runtimeHealthUpdatedAt"`
+	// Absent when the controller hasn't read it in the last 10 minutes.
+	KubernetesStatus *kubernetesStatus `json:"kubernetesStatus"`
+	// Only MCP's get_app reports it: the deployment canette last rolled
+	// out successfully, nil when stopped or never live.
+	LiveDeployment *deployment `json:"liveDeployment"`
+}
+
+// kubernetesStatus is what the controller's status reader reports Kubernetes
+// says about the app's workload (KubernetesStatus in
+// apps/controller/internal/health/kubestatus.go).
+type kubernetesStatus struct {
+	Workload string `json:"workload"`
+	Replicas *struct {
+		Desired   int32 `json:"desired"`
+		Ready     int32 `json:"ready"`
+		Available int32 `json:"available"`
+		Updated   int32 `json:"updated"`
+	} `json:"replicas"`
+	Serving []struct {
+		DeploymentID string `json:"deploymentId"`
+		ReadyPods    int32  `json:"readyPods"`
+	} `json:"serving"`
+	CronJob *struct {
+		Suspended        bool    `json:"suspended"`
+		LastScheduleTime *string `json:"lastScheduleTime"`
+		LastJob          *struct {
+			Name    string `json:"name"`
+			Outcome string `json:"outcome"`
+		} `json:"lastJob"`
+	} `json:"cronJob"`
 }
 
 type deployment struct {
@@ -72,7 +102,25 @@ func randHex(n int) string {
 func newApp(t *testing.T, p project, slug string) app {
 	t.Helper()
 	var a app
-	api.call(t, http.MethodPost, "/api/v1/projects/"+p.ID+"/apps", map[string]any{
+	api.call(t, http.MethodPost, "/api/v1/projects/"+p.ID+"/apps", appBody(slug), &a)
+	return a
+}
+
+// newCronApp creates a cronjob app built from the run's Git fixture, run on
+// schedule. It is not deployed.
+func newCronApp(t *testing.T, p project, slug, schedule string) app {
+	t.Helper()
+	body := appBody(slug)
+	body["deploymentType"] = "cronjob"
+	body["schedule"] = schedule
+	var a app
+	api.call(t, http.MethodPost, "/api/v1/projects/"+p.ID+"/apps", body, &a)
+	return a
+}
+
+// appBody is the request that creates a web app from the Git fixture.
+func appBody(slug string) map[string]any {
+	return map[string]any{
 		"name":            slug,
 		"slug":            slug,
 		"sourceType":      "git",
@@ -81,8 +129,14 @@ func newApp(t *testing.T, p project, slug string) app {
 		"gitBranch":       "main",
 		"gitCredentialId": env.CredentialID,
 		"port":            8080,
-	}, &a)
-	return a
+	}
+}
+
+// setCanetteConfig stores the app's canette.yaml config. A deploy layers the
+// fixture's canette.yaml over it, a redeploy uses it as is.
+func setCanetteConfig(t *testing.T, a app, yaml string) {
+	t.Helper()
+	api.call(t, http.MethodPatch, "/api/v1/apps/"+a.ID, map[string]any{"canetteConfig": yaml}, nil)
 }
 
 func getApp(t *testing.T, appID string) app {
@@ -177,7 +231,8 @@ func deleteApp(t *testing.T, a app) {
 }
 
 type volume struct {
-	ID string `json:"id"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 func addPVCVolume(t *testing.T, a app, mountPath, size string) volume {
@@ -189,4 +244,9 @@ func addPVCVolume(t *testing.T, a app, mountPath, size string) volume {
 		"config":    map[string]string{"size": size},
 	}, &v)
 	return v
+}
+
+func deleteVolume(t *testing.T, a app, v volume) {
+	t.Helper()
+	api.call(t, http.MethodDelete, "/api/v1/apps/"+a.ID+"/volumes/"+v.ID, nil, nil)
 }

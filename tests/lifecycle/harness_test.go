@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
 )
@@ -39,12 +40,15 @@ type runEnv struct {
 	CredentialID      string `json:"credentialID"`
 	GitURL            string `json:"gitURL"`
 	ProjectSlugPrefix string `json:"projectSlugPrefix"`
+	GatewayName       string `json:"gatewayName"`
+	GatewayNamespace  string `json:"gatewayNamespace"`
 }
 
 var (
 	env  runEnv
 	api  *apiClient
 	kube kubernetes.Interface
+	dyn  dynamic.Interface
 )
 
 func TestMain(m *testing.M) {
@@ -73,6 +77,9 @@ func setup() error {
 		return fmt.Errorf("load kubeconfig: %w", err)
 	}
 	if kube, err = kubernetes.NewForConfig(restCfg); err != nil {
+		return err
+	}
+	if dyn, err = dynamic.NewForConfig(restCfg); err != nil {
 		return err
 	}
 
