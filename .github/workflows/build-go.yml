@@ -8,6 +8,10 @@ on:
       - apps/authgate/**
       - apps/builder/**
       - apps/controller/**
+      # The controller's store tests run on a database the API's runner migrates.
+      - apps/api/migrations/**
+      - apps/api/src/db/migrations.ts
+      - apps/api/scripts/migrate.ts
       - apps/logstreamer/**
       - packages/golib/**
       - tools/**
@@ -30,6 +34,24 @@ jobs:
       # only ever COPY a single module plus packages/golib, without go.work, so this
       # check must build in that same isolation to be meaningful.
       GOWORK: 'off'
+      # The controller's store tests copy a database the API's own migration
+      # runner migrated (apps/controller/internal/storetest), so they run
+      # against the schema production gets.
+      CANETTE_TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/canette_template?sslmode=disable
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: canette_template
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
 
     steps:
     - uses: actions/checkout@v7
@@ -47,6 +69,18 @@ jobs:
       uses: golangci/golangci-lint-action@v9.3.0
       with:
         working-directory: ${{ matrix.app }}
+
+    - name: Set up Bun
+      if: matrix.app == 'apps/controller'
+      uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: 1.4.0
+
+    - name: Migrate the test database with the API's runner
+      if: matrix.app == 'apps/controller'
+      run: |
+        bun install --frozen-lockfile --ignore-scripts
+        DATABASE_URL="$CANETTE_TEST_DATABASE_URL" bun run --cwd apps/api db:migrate
 
     - name: Test ${{ matrix.app }}
       run: go test -v ./...

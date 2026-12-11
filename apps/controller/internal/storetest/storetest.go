@@ -9,9 +9,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"path/filepath"
-	"runtime"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -20,99 +17,79 @@ import (
 )
 
 // These tests need a real Postgres (the queries use FOR UPDATE SKIP LOCKED and
-// = ANY, which have no fake). Set CANETTE_TEST_DATABASE_URL to run them, e.g.
+// = ANY, which have no fake), migrated by the API's own migration runner, so
+// the schema is exactly what production gets (#406). Nothing here applies
+// migrations. CANETTE_TEST_DATABASE_URL names that migrated database, and each
+// test gets a copy of it (CREATE DATABASE ... TEMPLATE). For example:
 //
-//	docker run --rm -d -e POSTGRES_PASSWORD=pg -p 127.0.0.1:55432:5432 postgres:16-alpine
-//	CANETTE_TEST_DATABASE_URL=postgres://postgres:pg@127.0.0.1:55432/postgres go test ./...
+//	docker run --rm -d -e POSTGRES_PASSWORD=pg -e POSTGRES_DB=canette_template -p 127.0.0.1:55432:5432 postgres:16-alpine
+//	export CANETTE_TEST_DATABASE_URL=postgres://postgres:pg@127.0.0.1:55432/canette_template
+//	DATABASE_URL=$CANETTE_TEST_DATABASE_URL bun run --cwd apps/api db:migrate
+//	go test ./apps/controller/...
 //
-// Each test gets its own schema. Without the variable, the test is skipped.
+// Run db:migrate again after adding a migration. Without the variable the
+// tests are skipped, except in CI (CI set, as GitHub Actions does), where they
+// fail: build-go.yml provides the database, and a silent skip there hid these
+// tests.
 
-// DB returns a new schema with every migration applied and SeedProject's rows.
+// DB returns a connection to a new database copied from the migrated one, with
+// SeedProject's rows. It is dropped when the test ends.
 func DB(t *testing.T) *sql.DB {
 	t.Helper()
-	db := Schema(t)
-	ApplyMigrations(t, db, MigrationFiles(t, "up"))
-	SeedProject(t, db)
-	return db
-}
-
-// Schema returns a connection to a new, empty schema that is dropped
-// when the test ends.
-func Schema(t *testing.T) *sql.DB {
-	t.Helper()
-	base := os.Getenv("CANETTE_TEST_DATABASE_URL")
-	if base == "" {
+	template := os.Getenv("CANETTE_TEST_DATABASE_URL")
+	if template == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatal("CANETTE_TEST_DATABASE_URL not set: in CI these tests must run, not skip (see build-go.yml)")
+		}
 		t.Skip("CANETTE_TEST_DATABASE_URL not set")
 	}
-	ctx := context.Background()
+	u, err := url.Parse(template)
+	if err != nil {
+		t.Fatalf("parse CANETTE_TEST_DATABASE_URL: %v", err)
+	}
+	templateName := strings.TrimPrefix(u.Path, "/")
+	if templateName == "" {
+		t.Fatal("CANETTE_TEST_DATABASE_URL must name the migrated database, e.g. .../canette_template")
+	}
 
-	admin, err := sql.Open("pgx", base)
+	// Postgres copies a template only while nobody is connected to it, so
+	// databases are created and dropped from the server's postgres database.
+	admin := *u
+	admin.Path = "/postgres"
+	ctx := context.Background()
+	adminDB, err := sql.Open("pgx", admin.String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
-	schema := fmt.Sprintf("t_%d", time.Now().UnixNano())
-	if _, err := admin.ExecContext(ctx, "CREATE SCHEMA "+schema); err != nil {
+	defer func() { _ = adminDB.Close() }()
+	name := fmt.Sprintf("t_%d", time.Now().UnixNano())
+	if _, err := adminDB.ExecContext(ctx, fmt.Sprintf("CREATE DATABASE %s TEMPLATE %q", name, templateName)); err != nil {
+		t.Fatalf("copy the migrated database %s: %v", templateName, err)
+	}
+
+	testURL := *u
+	testURL.Path = "/" + name
+	db, err := sql.Open("pgx", testURL.String())
+	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		a, err := sql.Open("pgx", base)
-		if err == nil {
-			_, _ = a.Exec("DROP SCHEMA " + schema + " CASCADE")
+		_ = db.Close()
+		if a, err := sql.Open("pgx", admin.String()); err == nil {
+			_, _ = a.Exec(fmt.Sprintf("DROP DATABASE IF EXISTS %s WITH (FORCE)", name))
 			_ = a.Close()
 		}
 	})
 
-	u, err := url.Parse(base)
-	if err != nil {
+	var migrated bool
+	if err := db.QueryRowContext(ctx, `SELECT to_regclass('schema_migrations') IS NOT NULL`).Scan(&migrated); err != nil {
 		t.Fatal(err)
 	}
-	q := u.Query()
-	q.Set("search_path", schema)
-	u.RawQuery = q.Encode()
-	db, err := sql.Open("pgx", u.String())
-	if err != nil {
-		t.Fatal(err)
+	if !migrated {
+		t.Fatalf("%s has no migrations: run DATABASE_URL=<CANETTE_TEST_DATABASE_URL> bun run --cwd apps/api db:migrate first", templateName)
 	}
-	t.Cleanup(func() { _ = db.Close() })
+	SeedProject(t, db)
 	return db
-}
-
-// MigrationsDir is apps/api/migrations.
-func MigrationsDir() string {
-	_, file, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(file), "../../../api/migrations")
-}
-
-// MigrationFiles lists the API's migrations in order, direction "up" or "down".
-func MigrationFiles(t *testing.T, direction string) []string {
-	t.Helper()
-	files, err := filepath.Glob(filepath.Join(MigrationsDir(), "*."+direction+".sql"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no migrations found: %v", err)
-	}
-	sort.Strings(files)
-	return files
-}
-
-// ApplyMigrations runs files the way apps/api/src/db/migrations.ts does.
-func ApplyMigrations(t *testing.T, db *sql.DB, files []string) {
-	t.Helper()
-	ctx := context.Background()
-	for _, f := range files {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, stmt := range strings.Split(string(b), ";") {
-			if stmt = strings.TrimSpace(stmt); stmt == "" {
-				continue
-			}
-			if _, err := db.ExecContext(ctx, stmt); err != nil {
-				t.Fatalf("%s: %v", filepath.Base(f), err)
-			}
-		}
-	}
 }
 
 // SeedProject inserts user u1, team t1, project p1 and app a1.
