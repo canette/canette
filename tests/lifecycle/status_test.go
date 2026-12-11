@@ -65,6 +65,9 @@ func testPartialReplicas(t *testing.T) {
 	requireServing(t, a)
 
 	unlimitPods(t, ns)
+	// The ReplicaSet controller backs off after the refused creates (up to
+	// about 16 minutes); an update to the ReplicaSet syncs it at once.
+	nudgeReplicaSets(t, ns, a.Slug)
 	waitReplicas(t, a, 2, 2)
 }
 
@@ -72,7 +75,10 @@ func testPartialReplicas(t *testing.T) {
 // attempt is failed, the live deployment is still the previous one, and
 // Kubernetes reports only its pods as serving (#332). The new pods crash on
 // a command stored in the app's config; the rolling update keeps the old pod
-// until a new one is available.
+// until a new one is available. The stored config also carries the fixture's
+// readiness probe: a redeploy runs the stored config only, without the
+// repository's canette.yaml, and without a probe a pod that starts and then
+// exits counts as available and replaces the old one.
 func testFailedRolloutOldServing(t *testing.T) {
 	p := newProject(t, "rollout-fail")
 	a := newApp(t, p, "web")
@@ -80,7 +86,13 @@ func testFailedRolloutOldServing(t *testing.T) {
 	live := deployLive(t, a)
 	waitServingOnly(t, a, live.ID, statusTimeout)
 
-	setCanetteConfig(t, a, "runtime:\n  command: [\"sh\", \"-c\", \"exit 3\"]\n")
+	setCanetteConfig(t, a, `runtime:
+  command: ["sh", "-c", "exit 3"]
+healthcheck:
+  path: /
+  initial_delay: 1
+  period: 2
+`)
 	attempt := redeploy(t, live)
 	failed := waitDeployment(t, a, attempt.ID, "failed", deployTimeout)
 	if !strings.Contains(failed.ErrorMessage, "rollout failed") {
@@ -264,6 +276,24 @@ func deleteOnePod(t *testing.T, ns, appSlug string) {
 	name := list.Items[0].Name
 	if err := kube.CoreV1().Pods(ns).Delete(context.Background(), name, metav1.DeleteOptions{}); err != nil {
 		t.Fatalf("delete pod %s/%s: %v", ns, name, err)
+	}
+}
+
+// nudgeReplicaSets annotates the app's ReplicaSets, which makes the
+// ReplicaSet controller sync them now instead of after its backoff.
+func nudgeReplicaSets(t *testing.T, ns, appSlug string) {
+	t.Helper()
+	list, err := kube.AppsV1().ReplicaSets(ns).List(context.Background(),
+		metav1.ListOptions{LabelSelector: libk8s.AppLabelSelector(appSlug)})
+	if err != nil {
+		t.Fatalf("list ReplicaSets in %s: %v", ns, err)
+	}
+	patch := fmt.Appendf(nil, `{"metadata":{"annotations":{"lifecycle.canette.dev/nudged":%q}}}`, time.Now().Format(time.RFC3339Nano))
+	for _, rs := range list.Items {
+		_, err := kube.AppsV1().ReplicaSets(ns).Patch(context.Background(), rs.Name, types.MergePatchType, patch, metav1.PatchOptions{})
+		if err != nil {
+			t.Fatalf("annotate ReplicaSet %s/%s: %v", ns, rs.Name, err)
+		}
 	}
 }
 
