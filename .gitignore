@@ -9,6 +9,7 @@ node_modules/
 *.tsbuildinfo
 .next/
 .source/
+next-env.d.ts
 dist/
 out/
 build/
