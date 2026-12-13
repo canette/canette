@@ -28,7 +28,7 @@
     "test:builder": "cd apps/builder && go test ./...",
     "test:controller": "cd apps/controller && go test ./...",
     "test:logstreamer": "cd apps/logstreamer && go test ./...",
-    "typecheck": "bunx tsc --build apps/api/tsconfig.json apps/ui/tsconfig.json packages/types/tsconfig.json",
+    "typecheck": "bun run --cwd apps/ui next typegen && bunx tsc --build apps/api/tsconfig.json apps/ui/tsconfig.json packages/types/tsconfig.json",
     "prepare": "husky"
   },
   "devDependencies": {
