@@ -82,7 +82,7 @@ The encryption key is auto-generated on first install and reused on every subseq
 
 | Value | Default | Description |
 |-------|---------|-------------|
-| `buildkit.image` | `moby/buildkit:v0.21.0-rootless` | BuildKit daemon image |
+| `buildkit.image` | `moby/buildkit:v0.35.2-rootless` | BuildKit daemon image |
 | `buildkit.resources` | 500m / 512Mi → 4 / 4Gi | CPU and memory requests/limits |
 | `buildkit.registries` | `{}` | Extra registry trust entries added to `buildkitd.toml` |
 

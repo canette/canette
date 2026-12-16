@@ -259,8 +259,8 @@ buildkit:
   # clusters with a restricted kernel). Rooted mode runs buildkitd with privileged: true
   # instead, which is less secure but works on any node.
   rootless: true
-  # Override the buildkitd image. When empty, auto-derives to moby/buildkit:v0.21.0-rootless
-  # when rootless=true, or moby/buildkit:v0.21.0 when rootless=false.
+  # Override the buildkitd image. When empty, auto-derives to moby/buildkit:v0.35.2-rootless
+  # when rootless=true, or moby/buildkit:v0.35.2 when rootless=false.
   image: ""
   resources:
     requests:

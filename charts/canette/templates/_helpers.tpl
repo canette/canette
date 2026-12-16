@@ -154,9 +154,9 @@ tcp://buildkitd.{{ include "canette.buildNamespace" . }}.svc.cluster.local:1234
 {{- if .Values.buildkit.image -}}
 {{ .Values.buildkit.image }}
 {{- else if .Values.buildkit.rootless -}}
-moby/buildkit:v0.21.0-rootless
+moby/buildkit:v0.35.2-rootless
 {{- else -}}
-moby/buildkit:v0.21.0
+moby/buildkit:v0.35.2
 {{- end -}}
 {{- end }}
 
