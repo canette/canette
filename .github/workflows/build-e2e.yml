@@ -14,8 +14,11 @@ on:
 permissions:
   contents: read
 
+# One group per label: a PR opened with several labels gets a labeled event
+# for each, and a shared group would let the other labels' runs (whose job
+# is skipped) cancel the e2e run.
 concurrency:
-  group: build-e2e-${{ github.ref }}
+  group: build-e2e-${{ github.ref }}-${{ github.event.label.name || 'dispatch' }}
   cancel-in-progress: true
 
 jobs:
