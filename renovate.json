@@ -1,0 +1,78 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Renovate only tracks the versions Dependabot can't see: the railpack and BuildKit releases the image-build image downloads, the BuildKit daemon image in the chart, and the default Trivy image. Dependabot keeps bun, gomod and github-actions. scripts/check-pinned-versions.sh checks that every file naming one of these agrees.",
+  "extends": ["config:recommended"],
+  "enabledManagers": ["custom.regex"],
+  "schedule": ["before 6am on monday"],
+  "minimumReleaseAge": "5 days",
+  "labels": ["dependencies", "security"],
+  "separateMajorMinor": false,
+  "separateMultipleMajor": false,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "railpack CLI, downloaded by the image-build image from its GitHub release. canette-build pins the railpack BuildKit frontend to the same version; the e2e-build run fails if that frontend tag is missing. (The frontend image on ghcr.io has no release dates, so minimumReleaseAge would hold it back forever.)",
+      "managerFilePatterns": ["/^apps/builder/images/image-build/Dockerfile$/"],
+      "matchStrings": ["ARG RAILPACK_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "railwayapp/railpack",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "BuildKit: buildctl in the image-build image and the buildkitd image in the chart, with the docs that name it. They move together.",
+      "managerFilePatterns": [
+        "/^apps/builder/images/image-build/Dockerfile$/",
+        "/^charts/canette/templates/_helpers\\.tpl$/",
+        "/^charts/canette/values\\.yaml$/",
+        "/^charts/canette/README\\.md$/",
+        "/^apps/docs/content/docs/self-hosting/helm\\.mdx$/"
+      ],
+      "matchStrings": [
+        "ARG BUILDKIT_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)",
+        "moby/buildkit:v(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "moby/buildkit",
+      "datasourceTemplate": "docker",
+      "extractVersionTemplate": "^v(?<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Default Trivy image: the chart value, the builder's default and the docs. upgrading.mdx is left out: its versions are history.",
+      "managerFilePatterns": [
+        "/^charts/canette/values\\.yaml$/",
+        "/^apps/builder/main\\.go$/",
+        "/^apps/docs/content/docs/self-hosting/helm\\.mdx$/",
+        "/^apps/docs/content/docs/self-hosting/env-vars\\.mdx$/"
+      ],
+      "matchStrings": ["aquasec/trivy:(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "aquasec/trivy",
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchDepNames": ["railwayapp/railpack"],
+      "groupName": "railpack",
+      "addLabels": ["e2e-build"],
+      "prBodyNotes": [
+        "**Railpack bump checklist** (details in [`apps/builder/images/image-build/README.md`](https://github.com/canette/canette/blob/main/apps/builder/images/image-build/README.md#bumping-railpack)):\n\n- [ ] The `e2e-build` run passed, and the scan numbers in its job summary are no worse than on main\n- [ ] Read the [railpack releases](https://github.com/railwayapp/railpack/releases) between the two versions for breaking changes (Debian base, default runtime versions, build-context rules)\n- [ ] Re-checked the hardened-mode recipes and updated the \"Tested with railpack\" line in `apps/docs/content/docs/security/hardened-mode.mdx`\n- [ ] If the Debian base changed: added an operator note under \"Next release\" in `apps/docs/content/docs/self-hosting/upgrading.mdx`\n- [ ] Docs examples that install apt packages still name packages that exist"
+      ]
+    },
+    {
+      "matchDepNames": ["moby/buildkit"],
+      "groupName": "buildkit",
+      "addLabels": ["e2e-build"],
+      "prBodyNotes": [
+        "**BuildKit bump checklist:**\n\n- [ ] The `e2e-build` run passed\n- [ ] Read the [BuildKit releases](https://github.com/moby/buildkit/releases) for changes to rootless mode, and checked the daemon settings in `charts/canette/templates/buildkit/deployment.yaml`\n- [ ] Added a line under \"Next release\" in `apps/docs/content/docs/self-hosting/upgrading.mdx` for operators who mirror or pin the image"
+      ]
+    },
+    {
+      "matchDepNames": ["aquasec/trivy"],
+      "groupName": "trivy",
+      "prBodyNotes": [
+        "**Trivy bump checklist:**\n\n- [ ] Read the [Trivy releases](https://github.com/aquasecurity/trivy/releases) for changes to `trivy image --format json|cyclonedx --scanners vuln` output\n- [ ] Added a line under \"Next release\" in `apps/docs/content/docs/self-hosting/upgrading.mdx` for operators who mirror or pin the image"
+      ]
+    }
+  ]
+}
