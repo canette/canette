@@ -13,6 +13,22 @@ Override versions via `--build-arg` or set them as ARG defaults in the Dockerfil
 
 `RAILPACK_VERSION` is also baked into the image as an environment variable. `canette-build` uses it to pin the railpack BuildKit frontend to the same release (`ghcr.io/railwayapp/railpack-frontend:v<RAILPACK_VERSION>`), so a plan from the CLI is always built by the frontend it was written for. A version bump must therefore have a matching frontend tag on ghcr.io.
 
+## Bumping Railpack and BuildKit
+
+Renovate (`renovate.json` at the repository root) proposes the bumps, one PR per group: `railpack` (`RAILPACK_VERSION`, from the railpack GitHub releases; the e2e run fails if the matching frontend tag isn't on ghcr.io) and `buildkit` (`BUILDKIT_VERSION`, together with the buildkitd image in the chart and the docs). `scripts/check-pinned-versions.sh` fails when the files naming a BuildKit version disagree.
+
+Both PRs get the `e2e-build` label, which runs the `Build e2e` workflow: `scripts/e2e/linux-k3s.sh --railpack --scan` builds a Node fixture with railpack, deploys it in hardened mode, checks the build used the pinned frontend, and writes the image's scan counts to the job summary. Run the workflow on main from the Actions tab for a baseline to compare with. Locally, `scripts/e2e/macos-lima.sh --railpack --scan` does the same.
+
+A railpack bump changes the base image of every app built without a Dockerfile, so before merging one:
+
+- [ ] The `e2e-build` run passed, and its scan numbers are no worse than on main.
+- [ ] Read the [railpack releases](https://github.com/railwayapp/railpack/releases) between the two versions for breaking changes: the Debian base, default runtime versions (Node, Python, …), build-context rules.
+- [ ] Re-check the recipes in `apps/docs/content/docs/security/hardened-mode.mdx` and update its "Tested with railpack" line.
+- [ ] If the Debian base changed, add an operator note under "Next release" in `apps/docs/content/docs/self-hosting/upgrading.mdx`: running apps get the new base on their next build, and some may need a change.
+- [ ] Docs examples that install apt packages still name packages that exist in the new Debian release.
+
+The checklist is repeated in the PR body by Renovate's `prBodyNotes`; keep the two in step.
+
 ## Pushing to an in-cluster registry via port-forward
 
 If you are port-forwarding the in-cluster registry to `localhost:5000`:

@@ -508,11 +508,20 @@ check_scan_results() {
     api GET "/api/v1/deployments/$deployment_id/scan" >"$work/scan.json" ||
         die 'The API did not return the stored scan findings.'
     if "${railpack:-false}"; then
-        printf 'PASS image scan: %s, %s\n' "$scan_status" "$(jq -r '
+        local counts
+        counts="$(jq -r '
             def count(c): [.findings[] | select(.class == c)] as $f
                 | "\($f | length) (\([$f[] | select((.fixed // "") != "")] | length) fixable)";
             "\(.total) findings; base image \(count("os-pkgs")), app dependencies \(count("lang-pkgs"))"
         ' "$work/scan.json")"
+        printf 'PASS image scan: %s, %s\n' "$scan_status" "$counts"
+        # In GitHub Actions, show the counts on the run page, so a railpack
+        # bump PR can be compared with main without reading the log.
+        if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            printf '### Image scan (railpack %s)\n\n%s: %s\n' \
+                "$(git -C "$repo" show "$sha:apps/builder/images/image-build/Dockerfile" | sed -n 's/^ARG RAILPACK_VERSION=//p')" \
+                "$scan_status" "$counts" >>"$GITHUB_STEP_SUMMARY"
+        fi
         return
     fi
     jq -e '

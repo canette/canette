@@ -284,7 +284,7 @@ An opinionated preset, not a set of raw securityContext fields (#251). `security
 - Types and `SecuritySpec.Validate()` live in `packages/golib/canetteyaml`; the custom `UnmarshalYAML` in `security.go` turns type errors into field-named messages.
 - The controller resolves it with `config.ResolveSecurity()`, which decodes only the `security` block. An invalid block is a `*config.SecurityError` and **fails the deployment** (`reconcile.go`), unlike every other canette.yaml error, which only logs a warning and falls back to defaults — silently deploying without requested hardening would be worse than failing.
 - Pod Security Admission warnings from the apply are collected per deployment (`k8s.WithWarningCollector` + the context-aware `warningLogger` in `main.go`) and written to the deploy log, with a hint to hardened mode when it's off.
-- User docs: `apps/docs/content/docs/security/hardened-mode.mdx` (stack recipes, tested against railpack 0.23 images). railpack images run as root with world-readable `/app`, so they work hardened unchanged.
+- User docs: `apps/docs/content/docs/security/hardened-mode.mdx` (stack recipes; the railpack version they were last tested with is stated there and re-checked on every railpack bump). railpack images run as root with world-readable `/app`, so they work hardened unchanged.
 
 ### canette-template.yaml
 

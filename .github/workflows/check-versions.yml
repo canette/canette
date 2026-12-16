@@ -1,13 +1,17 @@
 name: Check pinned versions
 
 # The default Trivy image is named in the chart, the builder's default and the
-# docs. Fail when they disagree.
+# docs, and the BuildKit version in the image-build Dockerfile, the chart and
+# the docs. Fail when they disagree.
 on:
   pull_request:
     branches:
       - '*'
     paths:
       - charts/canette/values.yaml
+      - charts/canette/templates/_helpers.tpl
+      - charts/canette/README.md
+      - apps/builder/images/image-build/Dockerfile
       - apps/builder/main.go
       - apps/docs/content/docs/self-hosting/helm.mdx
       - apps/docs/content/docs/self-hosting/env-vars.mdx
@@ -19,10 +23,10 @@ permissions:
   contents: read
 
 jobs:
-  trivy:
+  versions:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
 
-    - name: Check Trivy image versions
+    - name: Check pinned image versions
       run: ./scripts/check-pinned-versions.sh
