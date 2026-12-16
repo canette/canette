@@ -44,6 +44,17 @@ If an upgrade fails, see [Install & Upgrade Issues](/docs/troubleshooting/helm-i
 
 Newest first. Only releases that need something from you are listed. For everything else, see the [release notes](https://github.com/canette/canette/releases).
 
+### Next release
+
+- **Railpack 0.46.** canette now builds with railpack 0.46 instead of 0.44. The base image stays Debian 13. Running apps keep their image until their next build (a Deploy, not a Redeploy). Tell your users, because a few apps may need a change when they next build:
+  - Apps that don't pin a version get Go 1.26, Rust 1.98 and pnpm 12.
+  - A Procfile line in quotes, like `web: 'python main.py'`, now passes the quotes to the shell. Remove the outer quotes.
+  - FastAPI apps must list `uvicorn` or `fastapi[standard]` in their production dependencies. A development-only dependency or a comment no longer counts.
+  - `mise.toml` tools using the `ubi:` backend no longer install. Switch them to `github:`.
+
+  See the [railpack releases](https://github.com/railwayapp/railpack/releases) from v0.45.0 to v0.46.1 for details.
+- **BuildKit 0.35.** The build daemon (`buildkit.image`) moves from `moby/buildkit:v0.21.0` to `v0.35.2`, and `buildctl` in the build image with it. If you mirror the image or pin it in your values, update it. Images canette pushes now use OCI media types, which every current registry accepts.
+
 ### v1.6.0
 
 - **Patch the builder Deployment before upgrading.** The builder now uses `strategy: Recreate`, like the controller since v1.4.0. On clusters installed with an earlier chart, `helm upgrade` fails with `spec.strategy.rollingUpdate: Forbidden`, because Kubernetes filled in `rollingUpdate` when the Deployment was created and Helm won't remove a field it never owned. Patch the live Deployment once, then upgrade:

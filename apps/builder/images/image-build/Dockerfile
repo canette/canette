@@ -12,8 +12,8 @@ RUN cd apps/builder && CGO_ENABLED=0 GOOS=linux go build -o /canette-build ./cmd
 
 FROM ubuntu:24.04
 
-ARG RAILPACK_VERSION=0.44.0
-ARG BUILDKIT_VERSION=0.21.0
+ARG RAILPACK_VERSION=0.46.1
+ARG BUILDKIT_VERSION=0.35.2
 ARG TARGETARCH
 
 # canette-build pins the railpack BuildKit frontend to this same release
