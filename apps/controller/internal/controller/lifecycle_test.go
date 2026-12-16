@@ -603,7 +603,8 @@ func TestRunApp_LostFenceResumes(t *testing.T) {
 		f.applies.Add(1)
 		if f.applies.Load() == 1 {
 			f.exec(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-				WHERE state = 'idle in transaction' AND query LIKE '%lease_token = $2 FOR SHARE%'`)
+				WHERE datname = current_database() AND state = 'idle in transaction'
+				  AND query LIKE '%lease_token = $2 FOR SHARE%'`)
 		}
 		return k8sres.AppliedWorkload{}, nil
 	}

@@ -267,13 +267,15 @@ func TestFence_LostTransaction(t *testing.T) {
 }
 
 // terminateFence drops the connection of the fence transaction that is
-// waiting in its step.
+// waiting in its step. Only in this test's database: pg_stat_activity is
+// server-wide, and other packages' tests run against the same server.
 func terminateFence(t *testing.T, db *sql.DB) {
 	t.Helper()
 	var n int
 	if err := db.QueryRow(`
 		SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
-		WHERE state = 'idle in transaction' AND query LIKE '%lease_token = $2 FOR SHARE%'`).Scan(&n); err != nil || n != 1 {
+		WHERE datname = current_database() AND state = 'idle in transaction'
+		  AND query LIKE '%lease_token = $2 FOR SHARE%'`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("terminated %d fence connections, err %v", n, err)
 	}
 }
