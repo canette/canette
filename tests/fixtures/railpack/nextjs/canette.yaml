@@ -1,0 +1,6 @@
+# The Next.js recipe from security/hardened-mode.mdx.
+security:
+  hardened: true
+  writable_paths: ["/tmp", "/app/.next/cache"]
+env:
+  HOME: /tmp

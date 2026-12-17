@@ -1,0 +1,7 @@
+{
+  "name": "canette-hardened-node",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  }
+}
