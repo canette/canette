@@ -17,7 +17,7 @@
     "@canette/types": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "better-auth": "^1.7.30",
-    "hono": "4.13.23",
+    "hono": "5.0.2",
     "jose": "^6.2.19",
     "js-yaml": "^5.6.0",
     "kysely": "^0.29.8",
