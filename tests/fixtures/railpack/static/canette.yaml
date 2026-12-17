@@ -1,0 +1,5 @@
+# The railpack recipe from security/hardened-mode.mdx.
+security:
+  hardened: true
+env:
+  HOME: /tmp

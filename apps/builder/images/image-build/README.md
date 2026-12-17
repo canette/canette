@@ -19,11 +19,13 @@ Renovate (`renovate.json` at the repository root) proposes the bumps, one PR per
 
 Both PRs get the `e2e-build` label, which runs the `Build e2e` workflow: `scripts/e2e/linux-k3s.sh --railpack --scan` builds a Node fixture with railpack, deploys it in hardened mode, checks the build used the pinned frontend, and writes the image's scan counts to the job summary. Run the workflow on main from the Actions tab for a baseline to compare with. Locally, `scripts/e2e/macos-lima.sh --railpack --scan` does the same.
 
+Every PR that changes this Dockerfile also runs the `Railpack hardened recipes` workflow, no label needed: `scripts/e2e/railpack-hardened.sh` builds each app in `tests/fixtures/railpack` (Node.js, Next.js, Python, Go, a static site) with the pinned versions and runs it with its hardened-mode recipe from `security/hardened-mode.mdx`. The job summary shows each stack's result and base image.
+
 A railpack bump changes the base image of every app built without a Dockerfile, so before merging one:
 
 - [ ] The `e2e-build` run passed, and its scan numbers are no worse than on main.
 - [ ] Read the [railpack releases](https://github.com/railwayapp/railpack/releases) between the two versions for breaking changes: the Debian base, default runtime versions (Node, Python, …), build-context rules.
-- [ ] Re-check the recipes in `apps/docs/content/docs/security/hardened-mode.mdx` and update its "Tested with railpack" line.
+- [ ] The `Railpack hardened recipes` check passed. If a recipe no longer works, fix it in `apps/docs/content/docs/security/hardened-mode.mdx` and in its fixture.
 - [ ] If the Debian base changed, add an operator note under "Next release" in `apps/docs/content/docs/self-hosting/upgrading.mdx`: running apps get the new base on their next build, and some may need a change.
 - [ ] Docs examples that install apt packages still name packages that exist in the new Debian release.
 

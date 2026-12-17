@@ -56,7 +56,7 @@
       "groupName": "railpack",
       "addLabels": ["e2e-build"],
       "prBodyNotes": [
-        "**Railpack bump checklist** (details in [`apps/builder/images/image-build/README.md`](https://github.com/canette/canette/blob/main/apps/builder/images/image-build/README.md#bumping-railpack)):\n\n- [ ] The `e2e-build` run passed, and the scan numbers in its job summary are no worse than on main\n- [ ] Read the [railpack releases](https://github.com/railwayapp/railpack/releases) between the two versions for breaking changes (Debian base, default runtime versions, build-context rules)\n- [ ] Re-checked the hardened-mode recipes and updated the \"Tested with railpack\" line in `apps/docs/content/docs/security/hardened-mode.mdx`\n- [ ] If the Debian base changed: added an operator note under \"Next release\" in `apps/docs/content/docs/self-hosting/upgrading.mdx`\n- [ ] Docs examples that install apt packages still name packages that exist"
+        "**Railpack bump checklist** (details in [`apps/builder/images/image-build/README.md`](https://github.com/canette/canette/blob/main/apps/builder/images/image-build/README.md#bumping-railpack)):\n\n- [ ] The `e2e-build` run passed, and the scan numbers in its job summary are no worse than on main\n- [ ] Read the [railpack releases](https://github.com/railwayapp/railpack/releases) between the two versions for breaking changes (Debian base, default runtime versions, build-context rules)\n- [ ] The `Railpack hardened recipes` check passed (it runs on this PR by itself): every documented recipe still serves\n- [ ] If the Debian base changed: added an operator note under \"Next release\" in `apps/docs/content/docs/self-hosting/upgrading.mdx`\n- [ ] Docs examples that install apt packages still name packages that exist"
       ]
     },
     {
@@ -64,7 +64,7 @@
       "groupName": "buildkit",
       "addLabels": ["e2e-build"],
       "prBodyNotes": [
-        "**BuildKit bump checklist:**\n\n- [ ] The `e2e-build` run passed\n- [ ] Read the [BuildKit releases](https://github.com/moby/buildkit/releases) for changes to rootless mode, and checked the daemon settings in `charts/canette/templates/buildkit/deployment.yaml`\n- [ ] Added a line under \"Next release\" in `apps/docs/content/docs/self-hosting/upgrading.mdx` for operators who mirror or pin the image"
+        "**BuildKit bump checklist:**\n\n- [ ] The `e2e-build` run and the `Railpack hardened recipes` check passed\n- [ ] Read the [BuildKit releases](https://github.com/moby/buildkit/releases) for changes to rootless mode, and checked the daemon settings in `charts/canette/templates/buildkit/deployment.yaml`\n- [ ] Added a line under \"Next release\" in `apps/docs/content/docs/self-hosting/upgrading.mdx` for operators who mirror or pin the image"
       ]
     },
     {

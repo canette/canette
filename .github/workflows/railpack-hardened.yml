@@ -1,0 +1,32 @@
+name: Railpack hardened recipes
+
+# Builds each app in tests/fixtures/railpack with the railpack and BuildKit
+# versions pinned in the image-build Dockerfile, and checks that it serves with
+# its hardened-mode recipe from security/hardened-mode.mdx. Runs on every PR
+# that changes the Dockerfile, so every railpack or BuildKit bump (Renovate's
+# or by hand) checks the documented recipes. About 10 minutes, no cluster.
+on:
+  pull_request:
+    paths:
+      - apps/builder/images/image-build/Dockerfile
+      - tests/fixtures/railpack/**
+      - scripts/e2e/railpack-hardened.sh
+      - .github/workflows/railpack-hardened.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: railpack-hardened-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  recipes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Build and run the fixtures in hardened mode
+      run: ./scripts/e2e/railpack-hardened.sh
