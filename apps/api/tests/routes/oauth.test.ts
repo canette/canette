@@ -114,4 +114,29 @@ describe("routes/oauth", () => {
       expect(res.status).toBe(403)
     })
   })
+
+  describe("POST /token", () => {
+    function token(body: string) {
+      return oauthRouter.request("/token", { method: "POST", headers: { "Content-Type": "application/json" }, body })
+    }
+
+    it("refuses a JSON body that is not an object", async () => {
+      for (const body of ['"x"', "[]", "null", "42", "{not json"]) {
+        const res = await token(body)
+        expect(res.status).toBe(400)
+        expect(((await res.json()) as { error: string }).error).toBe("invalid_request")
+      }
+    })
+
+    it("ignores fields that are not strings", async () => {
+      const res = await token(JSON.stringify({
+        grant_type: "authorization_code",
+        code: 1,
+        code_verifier: ["v"],
+        redirect_uri: "http://localhost:1234/callback",
+      }))
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { error: string }).error).toBe("invalid_request")
+    })
+  })
 })

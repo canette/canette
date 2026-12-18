@@ -154,9 +154,9 @@ githubAppRouter.get("/linkable", requireAuth, async (c) => {
 // POST /api/v1/github-app/link
 // Links an installation the caller personally connected to an additional team they belong to.
 githubAppRouter.post("/link", requireAuth, async (c) => {
-  const body = await c.req.json().catch(() => ({}))
-  const { teamId, installationId } = body as { teamId?: string; installationId?: string }
-  if (!teamId || !installationId) {
+  const body: unknown = await c.req.json().catch(() => null)
+  const { teamId, installationId } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>
+  if (typeof teamId !== "string" || typeof installationId !== "string" || !teamId || !installationId) {
     return c.json({ error: "teamId and installationId are required", code: "VALIDATION_ERROR" }, 400)
   }
   const session = c.get("session")

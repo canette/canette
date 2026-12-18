@@ -6,6 +6,12 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 5
+    ignore:
+      # @modelcontextprotocol/sdk still depends on hono ^4, so hono 5 would
+      # install a second copy. Remove this once the SDK accepts hono 5; the
+      # API code is already ready for it (see #414).
+      - dependency-name: "hono"
+        update-types: ["version-update:semver-major"]
     groups:
       fumadocs:
         patterns:

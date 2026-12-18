@@ -13,10 +13,11 @@ webhooksRouter.use("*", requireAuth)
 // Creates (or replaces) the webhook for an app. Returns the plaintext secret once.
 webhooksRouter.post("/apps/:id/webhook", async (c) => {
   const session = c.get("session")
-  const body = await c.req.json().catch(() => ({})) as { watchPath?: string }
+  const body: unknown = await c.req.json().catch(() => null)
+  const { watchPath } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>
   try {
     const result = await createWebhook(db, c.req.param("id"), session.user.id, {
-      watchPath: body.watchPath ?? "",
+      watchPath: typeof watchPath === "string" ? watchPath : "",
     })
     return c.json(result, 201)
   } catch (err) {
