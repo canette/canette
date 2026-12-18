@@ -150,7 +150,7 @@ oauthRouter.post("/deny", (c) => {
   }
 
   const { client_id, redirect_uri, state } = c.req.query()
-  if (checkRedirectUri(redirect_uri, client_id)) return c.json({ error: "invalid_request" }, 400)
+  if (!redirect_uri || checkRedirectUri(redirect_uri, client_id)) return c.json({ error: "invalid_request" }, 400)
 
   const redirectUrl = new URL(redirect_uri)
   redirectUrl.searchParams.set("error", "access_denied")
@@ -160,7 +160,7 @@ oauthRouter.post("/deny", (c) => {
 })
 
 oauthRouter.post("/token", async (c) => {
-  let params: Record<string, string> = {}
+  const params: Record<string, string> = {}
   const ct = c.req.header("content-type") ?? ""
   if (ct.includes("application/x-www-form-urlencoded")) {
     const raw = await c.req.parseBody()
@@ -168,7 +168,13 @@ oauthRouter.post("/token", async (c) => {
       if (typeof v === "string") params[k] = v
     }
   } else {
-    params = await c.req.json()
+    const body: unknown = await c.req.json().catch(() => null)
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return c.json({ error: "invalid_request", error_description: "the request body must be a JSON object" }, 400)
+    }
+    for (const [k, v] of Object.entries(body)) {
+      if (typeof v === "string") params[k] = v
+    }
   }
 
   const { grant_type, code, code_verifier, redirect_uri } = params
