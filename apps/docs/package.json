@@ -6,14 +6,13 @@
     "build": "next build",
     "dev": "next dev --port 3002",
     "start": "serve out",
-    "types:check": "fumadocs-mdx && next typegen && tsc --noEmit",
-    "postinstall": "fumadocs-mdx",
+    "types:check": "next typegen && tsc --noEmit",
     "lint": "oxlint"
   },
   "dependencies": {
     "flexsearch": "^0.8.212",
     "fumadocs-core": "16.20.4",
-    "fumadocs-mdx": "15.6.5",
+    "fumadocs-mdx": "16.1.2",
     "fumadocs-ui": "16.20.4",
     "lucide-react": "1.90.0",
     "next": "16.5.2",

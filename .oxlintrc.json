@@ -6,7 +6,6 @@
     "**/.next/**",
     "**/out/**",
     "**/build/**",
-    "**/.source/**",
     "**/next-env.d.ts",
     "**/postcss.config.mjs"
   ],
