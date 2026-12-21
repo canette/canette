@@ -9,7 +9,7 @@ import {
   redeployDeployment,
   stopApp,
 } from "../../deployments"
-import { getScanFindings } from "../../app-logs"
+import { getDeploymentManifest, getScanFindings, splitManifest } from "../../app-logs"
 import { arg, argBool, argInt } from "../args"
 import { defineTool, err, notFound, ok } from "../tool"
 import type { BuildLog } from "@canette/types"
@@ -20,6 +20,7 @@ const DEFAULT_DEPLOYMENTS = 10
 const MAX_DEPLOYMENTS = 100
 const DEFAULT_SCAN_FINDINGS = 50
 const MAX_SCAN_FINDINGS = 500
+const MAX_MANIFEST_CHARS = 64 * 1024
 
 export const deploymentTools = [
   defineTool({
@@ -147,6 +148,47 @@ export const deploymentTools = [
         ...(scan.truncated ? { truncated: `Only the ${scan.findings.length} most severe findings were stored.` } : {}),
         matching: findings.length,
         findings: findings.slice(0, Math.min(limit, MAX_SCAN_FINDINGS)),
+      })
+    },
+  }),
+  defineTool({
+    name: "get_deployment_manifest",
+    description: `Get the Kubernetes manifest canette applied for a deployment: the Deployment (or CronJob), Service, HTTPRoute, volumes, quotas and network policy, after platform defaults and canette.yaml overrides. Use it to check the effective resources, probes, env, routing and security context. It is the stored record of what was applied when the deployment rolled out, not a fresh read of the cluster. Secret values are always REDACTED. Filter with kind and name; a manifest over ${MAX_MANIFEST_CHARS / 1024} KiB is only listed until you pick resources from it.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        deployment_id: { type: "string", description: "Deployment ID" },
+        kind: { type: "string", description: "Only resources of this kind, e.g. Deployment, Service, HTTPRoute (case-insensitive)" },
+        name: { type: "string", description: "Only resources with this metadata.name" },
+      },
+      required: ["deployment_id"],
+    },
+    handler: async (args, userId) => {
+      const deploymentId = arg(args, "deployment_id")
+      if (!deploymentId) return err("deployment_id is required")
+      const kind = arg(args, "kind")?.toLowerCase()
+      const name = arg(args, "name")
+      const manifest = await getDeploymentManifest(db, deploymentId, userId)
+      if (manifest === null) {
+        const deployment = await getDeploymentById(db, deploymentId, userId)
+        if (!deployment) return notFound("Deployment not found or access denied")
+        return ok({ message: `No manifest is stored for this deployment (status: ${deployment.status}). canette stores one when the deployment is rolled out, so a deployment that is still building, failed before it was applied or was superseded before it rolled out has none, and a stopped deployment's is removed when the app is deployed again.` })
+      }
+      const all = splitManifest(manifest)
+      const resources = all.map(({ kind, name }) => ({ kind, name }))
+      const selected = all.filter((d) => (!kind || d.kind.toLowerCase() === kind) && (!name || d.name === name))
+      if (!selected.length) return ok({ message: "No resource in the manifest matches kind and name.", resources })
+      const yaml = selected.map((d) => "---\n" + (d.yaml.endsWith("\n") ? d.yaml : d.yaml + "\n")).join("")
+      const filtered = !!(kind || name)
+      if (yaml.length > MAX_MANIFEST_CHARS && !filtered) {
+        return ok({ message: `The manifest is ${Math.ceil(yaml.length / 1024)} KiB. Pass kind (and name) to read some of its resources.`, resources })
+      }
+      return ok({
+        note: "The manifest as applied when this deployment rolled out, not the cluster's current state. Secret values are redacted.",
+        resources,
+        ...(filtered ? { matching: selected.length } : {}),
+        manifest: yaml.slice(0, MAX_MANIFEST_CHARS),
+        ...(yaml.length > MAX_MANIFEST_CHARS ? { truncated: `Only the first ${MAX_MANIFEST_CHARS / 1024} KiB of ${Math.ceil(yaml.length / 1024)} KiB are shown. Pass name to read one resource.` } : {}),
       })
     },
   }),

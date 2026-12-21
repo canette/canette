@@ -40,6 +40,7 @@ const PERMISSION_GROUPS: PermissionGroup[] = [
     summary: "See your teams, projects, apps, deployments, logs and metrics",
     details: [
       "Deployment status, build logs, runtime logs and metrics",
+      "The Kubernetes manifests canette applied, with secret values hidden",
       "Environment variable values",
       "Names of secrets and Git credentials, never their values",
     ],
