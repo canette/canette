@@ -119,6 +119,64 @@ export async function getScanSbom(
   return row.content
 }
 
+// SbomPackage is one component of a deployment's CycloneDX SBOM.
+export interface SbomPackage {
+  name: string
+  version?: string
+  type?: string
+  ecosystem?: string
+  purl?: string
+  licenses?: string[]
+}
+
+// sbomPackages reads the components of a CycloneDX SBOM, nested ones
+// included, sorted by name and version. ecosystem is the purl type (npm,
+// pypi, deb, apk, golang, ...). Returns null when the SBOM isn't CycloneDX
+// JSON.
+export function sbomPackages(content: string): SbomPackage[] | null {
+  let doc: unknown
+  try {
+    doc = JSON.parse(content)
+  } catch {
+    return null
+  }
+  if (!isRecord(doc) || !Array.isArray(doc.components)) return null
+  const out: SbomPackage[] = []
+  const walk = (components: unknown[]) => {
+    for (const c of components) {
+      if (!isRecord(c)) continue
+      if (typeof c.name === "string") {
+        const purl = typeof c.purl === "string" ? c.purl : undefined
+        const ecosystem = purl?.match(/^pkg:([^/]+)\//)?.[1]
+        const licenses = sbomLicenses(c.licenses)
+        out.push({
+          name: c.name,
+          ...(typeof c.version === "string" ? { version: c.version } : {}),
+          ...(typeof c.type === "string" ? { type: c.type } : {}),
+          ...(ecosystem ? { ecosystem } : {}),
+          ...(purl ? { purl } : {}),
+          ...(licenses.length ? { licenses } : {}),
+        })
+      }
+      if (Array.isArray(c.components)) walk(c.components)
+    }
+  }
+  walk(doc.components)
+  return out.sort((a, b) => a.name.localeCompare(b.name) || (a.version ?? "").localeCompare(b.version ?? ""))
+}
+
+function sbomLicenses(licenses: unknown): string[] {
+  if (!Array.isArray(licenses)) return []
+  return licenses.flatMap((l) => {
+    if (!isRecord(l)) return []
+    if (typeof l.expression === "string") return [l.expression]
+    const license = l.license
+    if (!isRecord(license)) return []
+    const id = license.id ?? license.name
+    return typeof id === "string" ? [id] : []
+  })
+}
+
 // getScanFindings returns a deployment's stored scan findings with its scan
 // summary. Returns null if the user does not have access to the deployment or
 // it has no stored findings (not scanned, the scan errored, or it ran before
