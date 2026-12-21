@@ -1157,6 +1157,106 @@ describe("services/mcp runtime diagnostics", () => {
         expect(result.message).toContain("not scanned")
       })
     })
+
+    describe("get_deployment_manifest", () => {
+      const manifest = [
+        "---",
+        "apiVersion: v1",
+        "kind: Namespace",
+        "metadata:",
+        "  name: can-12345678-deploys",
+        "---",
+        "apiVersion: v1",
+        "kind: Secret",
+        "metadata:",
+        "  name: deploys-env",
+        "data:",
+        "  API_KEY: c2VjcmV0",
+        "stringData:",
+        "  TOKEN: plain-secret",
+        "---",
+        "apiVersion: apps/v1",
+        "kind: Deployment",
+        "metadata:",
+        "  name: deploys",
+        "spec:",
+        "  replicas: 1",
+        "---",
+        "apiVersion: v1",
+        "kind: Service",
+        "metadata:",
+        "  name: deploys",
+        "",
+      ].join("\n")
+      let deploymentId: string
+
+      beforeAll(async () => {
+        deploymentId = await insertDeployment(depAppId, "live")
+        await db.updateTable("deployments").set({ applied_manifest: manifest }).where("id", "=", deploymentId).execute()
+      })
+
+      const call = async (args: Record<string, unknown>, user = "userId", id = deploymentId) =>
+        JSON.parse(text(await handleTool("get_deployment_manifest", { deployment_id: id, ...args }, user)))
+
+      it("returns the manifest with every resource listed and Secret values redacted", async () => {
+        const result = await call({})
+        expect(result.note).toContain("not the cluster's current state")
+        expect(result.resources).toEqual([
+          { kind: "Namespace", name: "can-12345678-deploys" },
+          { kind: "Secret", name: "deploys-env" },
+          { kind: "Deployment", name: "deploys" },
+          { kind: "Service", name: "deploys" },
+        ])
+        expect(result.manifest).toContain("replicas: 1")
+        expect(result.manifest).toContain("API_KEY: REDACTED")
+        expect(result.manifest).toContain("TOKEN: REDACTED")
+        expect(result.manifest).not.toContain("c2VjcmV0")
+        expect(result.manifest).not.toContain("plain-secret")
+      })
+
+      it("selects resources by kind and name", async () => {
+        const byKind = await call({ kind: "deployment" })
+        expect(byKind.matching).toBe(1)
+        expect(byKind.manifest).toContain("kind: Deployment")
+        expect(byKind.manifest).not.toContain("kind: Service")
+
+        const byName = await call({ name: "deploys" })
+        expect(byName.matching).toBe(2)
+
+        const none = await call({ kind: "CronJob" })
+        expect(none.message).toContain("No resource")
+        expect(none.resources).toHaveLength(4)
+      })
+
+      it("only lists the resources of a manifest too large to return whole", async () => {
+        const big = await insertDeployment(depAppId, "live")
+        const configMap = `---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: big\ndata:\n  file: "${"x".repeat(70 * 1024)}"\n`
+        await db.updateTable("deployments").set({ applied_manifest: manifest + configMap }).where("id", "=", big).execute()
+        const listed = await call({}, "userId", big)
+        expect(listed.manifest).toBeUndefined()
+        expect(listed.message).toContain("Pass kind")
+        expect(listed.resources).toContainEqual({ kind: "ConfigMap", name: "big" })
+
+        const one = await call({ kind: "Service" }, "userId", big)
+        expect(one.manifest).toContain("kind: Service")
+
+        const truncated = await call({ kind: "ConfigMap" }, "userId", big)
+        expect(truncated.manifest.length).toBe(64 * 1024)
+        expect(truncated.truncated).toContain("Only the first")
+      })
+
+      it("rejects bad arguments and other teams, and explains a deployment without a manifest", async () => {
+        const missing = await handleTool("get_deployment_manifest", {}, "userId")
+        expect(JSON.parse(text(missing)).code).toBe("VALIDATION_ERROR")
+        expect((await call({}, "outsiderId")).code).toBe("NOT_FOUND")
+        expect((await call({}, "userId", crypto.randomUUID())).code).toBe("NOT_FOUND")
+
+        const building = await insertDeployment(depAppId, "building")
+        const result = await call({}, "userId", building)
+        expect(result.message).toContain("No manifest is stored")
+        expect(result.message).toContain("building")
+      })
+    })
   })
 
   describe("webhooks", () => {

@@ -3,7 +3,7 @@ import { join } from "path"
 import { runMigrations } from "../../src/db/migrations"
 import { createTestDb } from "../utils/sqlite"
 import { createApp } from "../../src/services/apps"
-import { getAppPodTarget } from "../../src/services/app-logs"
+import { getAppPodTarget, redactManifest, splitManifest } from "../../src/services/app-logs"
 
 const migrationsDir = join(import.meta.dir, "../../migrations")
 
@@ -71,5 +71,24 @@ describe("getAppPodTarget", () => {
   it("falls back to the app's type when the snapshot can't be read", async () => {
     const appId = await editedApp("no-snapshot", null, "cronjob")
     expect((await getAppPodTarget(db, appId, "userId"))?.deploymentType).toBe("cronjob")
+  })
+})
+
+describe("redactManifest", () => {
+  it("redacts Secret values and leaves other documents as stored", () => {
+    const deployment = "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2   # kept as stored\n"
+    const out = redactManifest(`---\n${deployment}---\nkind: Secret\nmetadata:\n  name: env\ndata:\n  KEY: dmFsdWU=\nstringData: not-a-map\n`)
+    expect(out).toContain(deployment)
+    expect(out).toContain("KEY: REDACTED")
+    expect(out).toContain("stringData: REDACTED")
+    expect(out).not.toContain("dmFsdWU=")
+    expect(out).not.toContain("not-a-map")
+  })
+
+  it("withholds a document that does not parse", () => {
+    const out = redactManifest("---\nkind: Secret\ndata: [unclosed\n  KEY: value\n")
+    expect(out).not.toContain("value")
+    expect(out).toContain("withheld")
+    expect(splitManifest(out)).toHaveLength(1)
   })
 })

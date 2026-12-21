@@ -1,5 +1,6 @@
 import type { DB } from "../db/db"
 import type { ScanFindings, ScanSummary } from "@canette/types"
+import { load, dump } from "js-yaml"
 import { freshKubernetesStatus } from "./apps"
 
 // AppPodTarget identifies an app's pods for the logstreamer, which derives
@@ -159,8 +160,10 @@ export async function getScanFindings(
   }
 }
 
-// getDeploymentManifest returns the stored YAML manifest for a deployment.
-// Returns null if the user does not have access or the manifest hasn't been set.
+// getDeploymentManifest returns the stored YAML manifest for a deployment:
+// what the controller applied when it rolled the deployment out, not a fresh
+// read of the cluster. Returns null if the user does not have access or the
+// manifest hasn't been set.
 export async function getDeploymentManifest(
   db: DB,
   deploymentId: string,
@@ -175,6 +178,69 @@ export async function getDeploymentManifest(
     .where("d.id", "=", deploymentId)
     .where("tm.user_id", "=", userId)
     .executeTakeFirst()
-  if (!row) return null
-  return row.applied_manifest
+  if (!row || row.applied_manifest === null) return null
+  return redactManifest(row.applied_manifest)
+}
+
+// ManifestDocument is one resource of a stored manifest.
+export interface ManifestDocument {
+  kind: string
+  name: string
+  yaml: string
+}
+
+// splitManifest splits a manifest into its YAML documents, skipping empty
+// ones. A document that doesn't parse keeps an empty kind and name.
+export function splitManifest(manifest: string): ManifestDocument[] {
+  return manifest
+    .split(/^---[ \t]*$/m)
+    .map((part) => part.replace(/^\n+/, ""))
+    .filter((part) => part.trim() !== "")
+    .map((yaml) => {
+      const doc = parseDocument(yaml)
+      const metadata = doc?.metadata
+      return {
+        kind: typeof doc?.kind === "string" ? doc.kind : "",
+        name: isRecord(metadata) && typeof metadata.name === "string" ? metadata.name : "",
+        yaml,
+      }
+    })
+}
+
+// redactManifest replaces every value of a Secret's data and stringData with
+// REDACTED. The controller already stores Secrets redacted (RenderManifest);
+// this keeps a value from leaving the API if a manifest ever holds one, and
+// leaves every other document as it was stored. A document that doesn't parse
+// could hide a Secret, so it is withheld.
+export function redactManifest(manifest: string): string {
+  return splitManifest(manifest)
+    .map(({ kind, yaml }) => {
+      if (kind === "Secret") return "---\n" + dump(redactSecret(parseDocument(yaml)!), { lineWidth: -1 })
+      if (kind === "") return "---\n# [document withheld: it could not be parsed]\n"
+      return "---\n" + (yaml.endsWith("\n") ? yaml : yaml + "\n")
+    })
+    .join("")
+}
+
+function redactSecret(doc: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...doc }
+  for (const field of ["data", "stringData"]) {
+    const values = doc[field]
+    if (isRecord(values)) out[field] = Object.fromEntries(Object.keys(values).map((k) => [k, "REDACTED"]))
+    else if (values !== undefined && values !== null) out[field] = "REDACTED"
+  }
+  return out
+}
+
+function parseDocument(yaml: string): Record<string, unknown> | null {
+  try {
+    const doc = load(yaml)
+    return isRecord(doc) ? doc : null
+  } catch {
+    return null
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
 }
