@@ -81,7 +81,7 @@ An access token is tied to the browser session you authorized it from. Signing o
 | `stop_app` | Take an app offline by stopping its live deployment. Builds in progress are cancelled and rollouts stopped, and the app, its settings and its volumes are kept ([details](#stopping-an-app)) |
 | `get_app` | Get an app's current state — live URL, custom hostnames, whether password protection is on, the live deployment serving traffic, the latest deployment and runtime health. Takes an `app_id`, or a `project_id` (ID or slug) with an `app_slug` |
 | `get_runtime_logs` | Fetch recent logs and pod status (restarts, `CrashLoopBackOff`, exit code) from the running app. Automatically returns the crashed container's logs when the app is crash-looping |
-| `get_app_metrics` | Get per-pod readiness, restarts, last termination reason (e.g. `OOMKilled`) and CPU/memory usage. Usage requires metrics-server on the cluster |
+| `get_app_metrics` | Get per-pod readiness, restarts, last termination reason (e.g. `OOMKilled`) and CPU/memory usage. Usage requires metrics-server on the cluster. With `history: true` it also returns CPU (millicores) and memory (bytes) over the last hour, one point per minute, with min/avg/max per series, for finding spikes and sizing requests and limits; that needs Prometheus ([Metrics](/docs/self-hosting/metrics)) |
 | `list_env_vars` | List an app's environment variables and the names of its secrets (secret values are never returned) |
 | `set_env_var` | Create or update a plaintext environment variable — applied on the next deployment, a redeploy is enough |
 | `delete_env_var` | Delete an environment variable — applied on the next deployment, a redeploy is enough |

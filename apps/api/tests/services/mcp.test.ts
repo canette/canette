@@ -121,6 +121,74 @@ describe("services/mcp runtime diagnostics", () => {
     expect(fetchedUrls).toEqual([])
   })
 
+  describe("get_app_metrics history", () => {
+    const usage = { usageAvailable: true, pods: [{ name: "web-abc", ready: true, restarts: 0 }] }
+    const series = {
+      available: true,
+      cpuMilli: [{ t: 1700000000, v: 12.34 }, { t: 1700000060, v: 40.06 }, { t: 1700000120, v: 20 }],
+      memoryBytes: [{ t: 1700000000, v: 100_000_000.4 }, { t: 1700000060, v: 300_000_000 }, { t: 1700000120, v: 200_000_000 }],
+    }
+
+    // Answers each logstreamer path with its own body; null makes it fail.
+    function stubPaths(bodies: Record<string, unknown>) {
+      globalThis.fetch = (async (input: string | URL | Request) => {
+        const url = new URL(String(input))
+        fetchedUrls.push(url.toString())
+        const body = bodies[url.pathname]
+        if (body === null || body === undefined) return new Response("down", { status: 502 })
+        return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } })
+      }) as typeof fetch
+    }
+
+    const call = async (args: Record<string, unknown>, user = "userId") =>
+      JSON.parse(text(await handleTool("get_app_metrics", { app_id: appId, ...args }, user)))
+
+    it("returns current metrics alone unless history is asked for", async () => {
+      fetchedUrls = []
+      stubPaths({ "/metrics/usage": usage, "/metrics/timeseries": series })
+      const result = await call({})
+      expect(result.pods).toHaveLength(1)
+      expect(result.history).toBeUndefined()
+      expect(fetchedUrls.map((u) => new URL(u).pathname)).toEqual(["/metrics/usage"])
+    })
+
+    it("adds the last hour with units and a summary per series", async () => {
+      stubPaths({ "/metrics/usage": usage, "/metrics/timeseries": series })
+      const result = await call({ history: true })
+      expect(result.pods).toHaveLength(1)
+      expect(result.history).toMatchObject({ available: true, window: "1h", stepSeconds: 60 })
+      expect(result.history.cpu).toEqual({
+        unit: "millicores", min: 12.3, avg: 24.1, max: 40.1, last: 20,
+        points: [{ t: 1700000000, v: 12.3 }, { t: 1700000060, v: 40.1 }, { t: 1700000120, v: 20 }],
+      })
+      expect(result.history.memory).toMatchObject({ unit: "bytes", min: 100_000_000, max: 300_000_000, last: 200_000_000 })
+    })
+
+    it("reports history as unavailable without Prometheus, and keeps each half when the other fails", async () => {
+      stubPaths({ "/metrics/usage": usage, "/metrics/timeseries": { available: false, unavailableReason: "Prometheus is not configured" } })
+      const noProm = await call({ history: true })
+      expect(noProm.pods).toHaveLength(1)
+      expect(noProm.history).toEqual({ available: false, unavailableReason: "Prometheus is not configured" })
+
+      stubPaths({ "/metrics/usage": usage, "/metrics/timeseries": null })
+      expect((await call({ history: true })).history.available).toBe(false)
+
+      stubPaths({ "/metrics/usage": null, "/metrics/timeseries": series })
+      const noUsage = await call({ history: true })
+      expect(noUsage.usageError).toContain("Could not read current metrics")
+      expect(noUsage.history.available).toBe(true)
+
+      stubPaths({ "/metrics/usage": null, "/metrics/timeseries": null })
+      expect((await call({ history: true })).code).toBe("UNAVAILABLE")
+    })
+
+    it("rejects a bad history value and other teams", async () => {
+      stubPaths({ "/metrics/usage": usage, "/metrics/timeseries": series })
+      expect((await call({ history: "yes" })).code).toBe("VALIDATION_ERROR")
+      expect((await call({ history: true }, "outsiderId")).code).toBe("NOT_FOUND")
+    })
+  })
+
   // #332: metrics (and logs) default to the deployment whose pods serve.
   it("get_app_metrics scopes to the serving deployment", async () => {
     const app = await createApp(db, "11111111-2222-3333-4444-555555555555", "userId", {

@@ -8,7 +8,7 @@ import { getAppPodTarget } from "../../app-logs"
 import { fetchFromLogstreamer } from "../../logstreamer"
 import { arg, argBool, argNum } from "../args"
 import { defineTool, err, notFound, ok } from "../tool"
-import type { AppMetricsUsage, AppRuntimeLogs } from "@canette/types"
+import type { AppMetricsSeriesPoint, AppMetricsTimeseries, AppMetricsUsage, AppRuntimeLogs } from "@canette/types"
 
 const DEFAULT_LOG_LINES = 100
 const MAX_LOG_LINES = 1000
@@ -106,22 +106,36 @@ export const statusTools = [
   defineTool({
     name: "get_app_metrics",
     description:
-      "Get current runtime metrics for the app's live deployment: per-pod ready state, restart count, last termination reason (e.g. OOMKilled) and CPU/memory usage against requests/limits. CPU/memory usage requires metrics-server on the cluster; usageAvailable is false when it is missing.",
+      "Get current runtime metrics for the app's live deployment: per-pod ready state, restart count, last termination reason (e.g. OOMKilled) and CPU/memory usage against requests/limits. CPU/memory usage requires metrics-server on the cluster; usageAvailable is false when it is missing. Pass history: true to also get CPU and memory over the last hour, one point per minute, summed over all the app's pods (during a rollout the old and the new ones), with min/avg/max/last per series: use it to find a spike or to size requests and limits. History needs Prometheus on the cluster; history.available is false when it isn't configured or can't be queried.",
     inputSchema: {
       type: "object",
       properties: {
         app_id: { type: "string", description: "App ID" },
+        history: { type: "boolean", description: "Also return CPU and memory over the last hour (default false)" },
       },
       required: ["app_id"],
     },
     handler: async (args, userId) => {
       const appId = arg(args, "app_id")
       if (!appId) return err("app_id is required")
+      const history = argBool(args, "history")
+      if (args.history !== undefined && history === undefined) return err("history must be true or false")
       const podTarget = await getAppPodTarget(db, appId, userId)
       if (!podTarget) return notFound("App not found or access denied")
-      const usage = await fetchFromLogstreamer<AppMetricsUsage>("/metrics/usage", podTarget)
-      if (!usage) return err("Could not reach the metrics service — try again shortly", "UNAVAILABLE")
-      return ok(usage)
+      if (!history) {
+        const usage = await fetchFromLogstreamer<AppMetricsUsage>("/metrics/usage", podTarget)
+        if (!usage) return err("Could not reach the metrics service — try again shortly", "UNAVAILABLE")
+        return ok(usage)
+      }
+      const [usage, series] = await Promise.all([
+        fetchFromLogstreamer<AppMetricsUsage>("/metrics/usage", podTarget),
+        fetchFromLogstreamer<AppMetricsTimeseries>("/metrics/timeseries", podTarget),
+      ])
+      if (!usage && !series) return err("Could not reach the metrics service — try again shortly", "UNAVAILABLE")
+      return ok({
+        ...(usage ?? { usageError: "Could not read current metrics; try again shortly." }),
+        history: metricsHistory(series),
+      })
     },
   }),
 ]
@@ -137,4 +151,39 @@ async function resolveApp(args: Record<string, unknown>, userId: string) {
   if (!appId && !(projectId && appSlug)) return err("project_id and app_slug must be passed together")
   const app = appId ? await getAppById(db, appId, userId) : await getAppByRef(db, projectId!, appSlug!, userId)
   return app ?? notFound("App not found or access denied")
+}
+
+const HISTORY_WINDOW = { window: "1h", stepSeconds: 60 }
+
+// metricsHistory shapes the logstreamer's timeseries for an agent: the window,
+// the units, and min/avg/max/last per series next to the points.
+function metricsHistory(series: AppMetricsTimeseries | null) {
+  if (!series) return { available: false, unavailableReason: "Could not reach the metrics service; try again shortly." }
+  if (!series.available) {
+    return { available: false, ...(series.unavailableReason ? { unavailableReason: series.unavailableReason } : {}) }
+  }
+  return {
+    available: true,
+    ...HISTORY_WINDOW,
+    note: "t is unix seconds. Values are summed over the app's pods, so during a rollout they include the old and the new pods.",
+    cpu: seriesWithSummary("millicores", series.cpuMilli ?? [], 1),
+    memory: seriesWithSummary("bytes", series.memoryBytes ?? [], 0),
+  }
+}
+
+function seriesWithSummary(unit: string, points: AppMetricsSeriesPoint[], decimals: number) {
+  const round = (v: number) => Number(v.toFixed(decimals))
+  const values = points.map((p) => p.v)
+  return {
+    unit,
+    ...(values.length
+      ? {
+          min: round(Math.min(...values)),
+          avg: round(values.reduce((a, b) => a + b, 0) / values.length),
+          max: round(Math.max(...values)),
+          last: round(values[values.length - 1]!),
+        }
+      : {}),
+    points: points.map((p) => ({ t: p.t, v: round(p.v) })),
+  }
 }
