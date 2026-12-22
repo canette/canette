@@ -1,5 +1,6 @@
 import { db } from "../../../db/db"
 import { getAppById } from "../../apps"
+import { getProjectByRef } from "../../projects"
 import {
   createDeployment,
   listDeployments,
@@ -9,9 +10,9 @@ import {
   redeployDeployment,
   stopApp,
 } from "../../deployments"
-import { getDeploymentManifest, getScanFindings, splitManifest } from "../../app-logs"
+import { getDeploymentManifest, getScanFindings, getScanSbom, sbomPackages, splitManifest } from "../../app-logs"
 import { arg, argBool, argInt } from "../args"
-import { defineTool, err, notFound, ok } from "../tool"
+import { appUiUrl, defineTool, err, notFound, ok } from "../tool"
 import type { BuildLog } from "@canette/types"
 
 const DEFAULT_BUILD_LOG_LINES = 200
@@ -21,6 +22,8 @@ const MAX_DEPLOYMENTS = 100
 const DEFAULT_SCAN_FINDINGS = 50
 const MAX_SCAN_FINDINGS = 500
 const MAX_MANIFEST_CHARS = 64 * 1024
+const DEFAULT_SBOM_PACKAGES = 50
+const MAX_SBOM_PACKAGES = 500
 
 export const deploymentTools = [
   defineTool({
@@ -148,6 +151,61 @@ export const deploymentTools = [
         ...(scan.truncated ? { truncated: `Only the ${scan.findings.length} most severe findings were stored.` } : {}),
         matching: findings.length,
         findings: findings.slice(0, Math.min(limit, MAX_SCAN_FINDINGS)),
+      })
+    },
+  }),
+  defineTool({
+    name: "search_sbom_packages",
+    description: `Search the packages in a deployment image's SBOM (the CycloneDX software bill of materials the image scan stores), sorted by name, ${DEFAULT_SBOM_PACKAGES} at a time. Use it to check whether the image contains a package or which version it has, and to see the ecosystems in the image. It is an inventory, not a vulnerability report: get_scan_findings has what the scan found. get_deployment's hasSbom says whether a deployment has one. Page through all packages with offset; the result links to the app's Deployments page, where the user can download the full SBOM file.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        deployment_id: { type: "string", description: "Deployment ID" },
+        query: { type: "string", description: "Only packages whose name or purl contains this text (case-insensitive)" },
+        ecosystem: { type: "string", description: "Only packages of this purl type, e.g. npm, pypi, golang, deb, apk" },
+        limit: { type: "number", description: `How many packages to return (default ${DEFAULT_SBOM_PACKAGES}, max ${MAX_SBOM_PACKAGES})` },
+        offset: { type: "number", description: "How many matching packages to skip, to read the next page (default 0)" },
+      },
+      required: ["deployment_id"],
+    },
+    handler: async (args, userId) => {
+      const deploymentId = arg(args, "deployment_id")
+      if (!deploymentId) return err("deployment_id is required")
+      const query = arg(args, "query")?.toLowerCase()
+      const ecosystem = arg(args, "ecosystem")?.toLowerCase()
+      const limit = argInt(args, "limit") ?? DEFAULT_SBOM_PACKAGES
+      if (!(limit >= 1)) return err("limit must be a positive integer")
+      const offset = argInt(args, "offset") ?? 0
+      if (!(offset >= 0)) return err("offset must be a non-negative integer")
+      const content = await getScanSbom(db, deploymentId, userId)
+      const deployment = await getDeploymentById(db, deploymentId, userId)
+      if (!deployment) return notFound("Deployment not found or access denied")
+      if (content === null) {
+        return ok({ message: deployment.scanStatus
+          ? `No SBOM is stored for this deployment (scan status: ${deployment.scanStatus}). canette stores one when Trivy scanning has SBOM generation turned on; ECR scanning produces none, and neither do scans that errored or were skipped.`
+          : "This deployment was not scanned, so it has no SBOM." })
+      }
+      const all = sbomPackages(content)
+      if (!all) return err("The stored SBOM is not CycloneDX JSON and can't be searched.", "UNAVAILABLE")
+      const ecosystems: Record<string, number> = {}
+      for (const p of all) if (p.ecosystem) ecosystems[p.ecosystem] = (ecosystems[p.ecosystem] ?? 0) + 1
+      const matching = all.filter((p) =>
+        (!query || p.name.toLowerCase().includes(query) || !!p.purl?.toLowerCase().includes(query)) &&
+        (!ecosystem || p.ecosystem?.toLowerCase() === ecosystem))
+      const pageSize = Math.min(limit, MAX_SBOM_PACKAGES)
+      const packages = matching.slice(offset, offset + pageSize)
+      const next = offset + packages.length
+      const app = await getAppById(db, deployment.appId, userId)
+      const project = app ? await getProjectByRef(db, app.projectId, userId) : null
+      return ok({
+        note: "Package inventory from the image's SBOM, not a vulnerability report.",
+        total: all.length,
+        ecosystems,
+        matching: matching.length,
+        offset,
+        packages,
+        ...(next < matching.length ? { more: `${matching.length - next} more; pass offset ${next} for the next page.` } : {}),
+        ...(app && project ? { fullSbom: `The user can download the full SBOM from the app's Deployments page: ${appUiUrl(project.slug, app.slug, "deployments")}` } : {}),
       })
     },
   }),

@@ -23,7 +23,7 @@ type PermissionGroup = {
 // apps/api/src/services/mcp/registry.ts): a user must never grant more than this
 // says. A new tool normally extends a group's details; add a group only for a
 // new class of risk. Tool modules by group:
-//   view:    projects (list_*), status, deployments (list/get), env (list),
+//   view:    projects (list_*), status, deployments (list/get/search), env (list),
 //            volumes (list), apps (list_git_credentials), access (get_webhook)
 //   change:  projects (create/update), apps, deployments (trigger/redeploy/stop),
 //            access (enable/disable_webhook)
@@ -41,6 +41,7 @@ const PERMISSION_GROUPS: PermissionGroup[] = [
     details: [
       "Deployment status, build logs, runtime logs and metrics",
       "The Kubernetes manifests canette applied, with secret values hidden",
+      "Image scan results and the packages in each image (SBOM)",
       "Environment variable values",
       "Names of secrets and Git credentials, never their values",
     ],

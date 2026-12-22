@@ -1158,6 +1158,78 @@ describe("services/mcp runtime diagnostics", () => {
       })
     })
 
+    describe("search_sbom_packages", () => {
+      const sbom = {
+        bomFormat: "CycloneDX",
+        specVersion: "1.6",
+        components: [
+          { type: "operating-system", name: "debian", version: "12.5" },
+          { type: "library", name: "libssl3", version: "3.0.11", purl: "pkg:deb/debian/libssl3@3.0.11", licenses: [{ license: { name: "Apache-2.0" } }] },
+          {
+            type: "application", name: "package-lock.json",
+            components: [
+              { type: "library", name: "lodash", version: "4.17.21", purl: "pkg:npm/lodash@4.17.21", licenses: [{ license: { id: "MIT" } }] },
+              { type: "library", name: "express", version: "4.19.2", purl: "pkg:npm/express@4.19.2", licenses: [{ expression: "MIT OR ISC" }] },
+            ],
+          },
+        ],
+      }
+      let deploymentId: string
+
+      beforeAll(async () => {
+        deploymentId = await insertDeployment(depAppId, "live")
+        await db.updateTable("deployments").set({ scan_status: "pass" }).where("id", "=", deploymentId).execute()
+        await db.insertInto("scan_sboms").values({
+          deployment_id: deploymentId, format: "cyclonedx", content: JSON.stringify(sbom), created_at: new Date().toISOString(),
+        }).execute()
+      })
+
+      const call = async (args: Record<string, unknown>, user = "userId", id = deploymentId) =>
+        JSON.parse(text(await handleTool("search_sbom_packages", { deployment_id: id, ...args }, user)))
+
+      it("lists packages by name, nested ones included, with ecosystems and licenses", async () => {
+        const all = await call({})
+        expect(all.note).toContain("not a vulnerability report")
+        expect(all.total).toBe(5)
+        expect(all.ecosystems).toEqual({ deb: 1, npm: 2 })
+        expect(all.packages.map((p: { name: string }) => p.name)).toEqual(["debian", "express", "libssl3", "lodash", "package-lock.json"])
+        expect(all.packages[1]).toEqual({ name: "express", version: "4.19.2", type: "library", ecosystem: "npm", purl: "pkg:npm/express@4.19.2", licenses: ["MIT OR ISC"] })
+        expect(all.more).toBeUndefined()
+        expect(all.fullSbom).toContain("/apps/deploys/deployments")
+      })
+
+      it("filters by query and ecosystem, and pages with limit and offset", async () => {
+        expect((await call({ query: "LODASH" })).packages.map((p: { name: string }) => p.name)).toEqual(["lodash"])
+        expect((await call({ query: "pkg:deb" })).matching).toBe(1)
+        expect((await call({ ecosystem: "npm" })).matching).toBe(2)
+
+        const first = await call({ limit: 2 })
+        expect(first.packages).toHaveLength(2)
+        expect(first.more).toContain("pass offset 2")
+        const last = await call({ limit: 2, offset: 4 })
+        expect(last.packages.map((p: { name: string }) => p.name)).toEqual(["package-lock.json"])
+        expect(last.more).toBeUndefined()
+      })
+
+      it("rejects bad arguments and other teams, and explains a deployment without an SBOM", async () => {
+        expect((await call({ limit: 0 })).code).toBe("VALIDATION_ERROR")
+        expect((await call({ offset: -1 })).code).toBe("VALIDATION_ERROR")
+        expect((await call({}, "outsiderId")).code).toBe("NOT_FOUND")
+        expect((await call({}, "userId", crypto.randomUUID())).code).toBe("NOT_FOUND")
+
+        const unscanned = await insertDeployment(depAppId, "live")
+        expect((await call({}, "userId", unscanned)).message).toContain("not scanned")
+
+        const scanned = await insertDeployment(depAppId, "live")
+        await db.updateTable("deployments").set({ scan_status: "pass" }).where("id", "=", scanned).execute()
+        expect((await call({}, "userId", scanned)).message).toContain("No SBOM is stored")
+
+        const broken = await insertDeployment(depAppId, "live")
+        await db.insertInto("scan_sboms").values({ deployment_id: broken, format: "cyclonedx", content: "not json", created_at: new Date().toISOString() }).execute()
+        expect((await call({}, "userId", broken)).code).toBe("UNAVAILABLE")
+      })
+    })
+
     describe("get_deployment_manifest", () => {
       const manifest = [
         "---",
