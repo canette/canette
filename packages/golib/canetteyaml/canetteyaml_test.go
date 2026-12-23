@@ -259,3 +259,33 @@ func TestSecuritySpecValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestHealthcheckSpecValidate(t *testing.T) {
+	tests := []struct {
+		name    string
+		spec    HealthcheckSpec
+		wantErr string
+	}{
+		{"zero value", HealthcheckSpec{}, ""},
+		{"http with path", HealthcheckSpec{Type: "http", Path: "/healthz"}, ""},
+		{"default type with path", HealthcheckSpec{Path: "/healthz"}, ""},
+		{"tcp", HealthcheckSpec{Type: "tcp"}, ""},
+		{"tcp with path", HealthcheckSpec{Type: "tcp", Path: "/healthz"}, "only used by an http check"},
+		{"unknown type", HealthcheckSpec{Type: "exec"}, `"exec" is not supported`},
+		{"uppercase type", HealthcheckSpec{Type: "TCP"}, "is not supported"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.spec.Validate()
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.wantErr)
+			}
+		})
+	}
+}

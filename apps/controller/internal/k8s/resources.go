@@ -95,7 +95,8 @@ type PasswordGateConfig struct {
 // healthcheck block) — the default, unchanged behavior for every app that
 // hasn't opted in.
 type HealthcheckSpec struct {
-	Path                string
+	TCP                 bool   // tcpSocket probe instead of httpGet
+	Path                string // httpGet path, unused when TCP
 	Port                int
 	InitialDelaySeconds int
 	PeriodSeconds       int
@@ -575,14 +576,19 @@ func BuildResources(cfg DeployConfig) AppResources {
 		// container, so a misconfigured initial_delay/path can't turn a
 		// slow-starting app into a new restart-crash-loop.
 		if cfg.Healthcheck != nil {
-			containerSpec["readinessProbe"] = map[string]interface{}{
-				"httpGet": map[string]interface{}{
-					"path": cfg.Healthcheck.Path,
-					"port": cfg.Healthcheck.Port,
-				},
+			probe := map[string]interface{}{
 				"initialDelaySeconds": cfg.Healthcheck.InitialDelaySeconds,
 				"periodSeconds":       cfg.Healthcheck.PeriodSeconds,
 			}
+			if cfg.Healthcheck.TCP {
+				probe["tcpSocket"] = map[string]interface{}{"port": cfg.Healthcheck.Port}
+			} else {
+				probe["httpGet"] = map[string]interface{}{
+					"path": cfg.Healthcheck.Path,
+					"port": cfg.Healthcheck.Port,
+				}
+			}
+			containerSpec["readinessProbe"] = probe
 		}
 	}
 	if len(cfg.SecretData) > 0 {

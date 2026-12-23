@@ -16,6 +16,7 @@ import (
 	"canette.dev/controller/internal/config"
 	k8sres "canette.dev/controller/internal/k8s"
 	"canette.dev/controller/internal/store"
+	"canette.dev/lib/canetteyaml"
 	"canette.dev/lib/failpoint"
 	libk8s "canette.dev/lib/k8s"
 )
@@ -559,6 +560,7 @@ func healthcheckSpec(hc *store.Healthcheck) *k8sres.HealthcheckSpec {
 		return nil
 	}
 	return &k8sres.HealthcheckSpec{
+		TCP:                 hc.Type == canetteyaml.HealthcheckTCP,
 		Path:                hc.Path,
 		Port:                hc.Port,
 		InitialDelaySeconds: hc.InitialDelaySeconds,

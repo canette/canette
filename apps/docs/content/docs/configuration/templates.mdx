@@ -343,7 +343,7 @@ For Valkey it's a `REDIS_URL` secret of the form `redis://:<VALKEY_PASSWORD>@<ca
 ### Startup order and readiness
 
 - canette doesn't order deploys between apps. Deploy the database first. An app that connects at startup (for example to run migrations) should retry for a while: while the database restarts, which `Recreate` makes a short outage, connections are refused.
-- `healthcheck` is an HTTP probe, so the database templates don't set one. Kubernetes reports a database ready as soon as its container runs.
+- The database templates set `healthcheck: {type: tcp}`, so a database counts as ready once its port accepts connections, not as soon as its container runs. That doesn't prove the database answers queries. See [Healthcheck](/docs/configuration/canette-yaml#healthcheck).
 
 ### Back up and restore
 

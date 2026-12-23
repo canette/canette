@@ -9,7 +9,8 @@ import (
 )
 
 // TestExampleTemplates checks that every app in examples/templates resolves
-// to hardened mode the way the controller reads it at deploy time. Each app
+// to hardened mode the way the controller reads it at deploy time, with a
+// valid healthcheck where it sets one. Each app
 // entry is passed as a whole: ResolveSecurity reads only the security block,
 // and ParseRuntimeConfig ignores the template's own fields. The API test
 // apps/api/tests/examples/templates.test.ts checks the template format.
@@ -42,8 +43,14 @@ func TestExampleTemplates(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := ParseRuntimeConfig(string(out)); err != nil {
+				cfg, err := ParseRuntimeConfig(string(out))
+				if err != nil {
 					t.Errorf("app %d: runtime config: %v", i+1, err)
+				}
+				if cfg.Healthcheck != nil {
+					if err := cfg.Healthcheck.Validate(); err != nil {
+						t.Errorf("app %d: %v", i+1, err)
+					}
 				}
 				h, warnings, err := ResolveSecurity(string(out))
 				if err != nil {

@@ -148,10 +148,22 @@ type ResourceValues struct {
 // same string, which Kubernetes validates when the app is deployed.
 type Quantity string
 
-// HealthcheckSpec configures the HTTP probe.
+// Healthcheck probe types.
+const (
+	HealthcheckHTTP = "http"
+	HealthcheckTCP  = "tcp"
+)
+
+// HealthcheckSpec configures the readiness probe. Until it passes, the app
+// gets no traffic and a deployment is not reported live.
 type HealthcheckSpec struct {
+	// How to probe the app. "http" (the default) sends GET requests to path.
+	// "tcp" only checks that the port accepts connections, for apps that
+	// don't speak HTTP, such as databases and caches; path is not allowed
+	// with it.
+	Type string `yaml:"type,omitempty" jsonschema:"enum=http,enum=tcp,default=http"`
 	// HTTP path that returns a 2xx or 3xx status when the app is healthy.
-	// Defaults to "/".
+	// Defaults to "/". Only for type http.
 	Path string `yaml:"path,omitempty" jsonschema:"example=/healthz"`
 	// Port to probe. Defaults to the app's port.
 	Port *int `yaml:"port,omitempty" jsonschema:"minimum=1,maximum=65535"`

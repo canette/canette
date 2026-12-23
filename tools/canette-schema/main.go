@@ -153,6 +153,15 @@ func reflectConfig(r *jsonschema.Reflector) *jsonschema.Schema {
 	wp.UniqueItems = true
 	wp.Items.Pattern = canetteyaml.WritablePathPattern
 	wp.Items.MaxLength = ptr(uint64(canetteyaml.MaxBuildValueLen))
+
+	// HealthcheckSpec.Validate: a tcp check has no path.
+	hc := s.Properties.Value("healthcheck")
+	hc.If = &jsonschema.Schema{
+		Properties: jsonschema.NewProperties(),
+		Required:   []string{"type"},
+	}
+	hc.If.Properties.Set("type", &jsonschema.Schema{Const: canetteyaml.HealthcheckTCP})
+	hc.Then = &jsonschema.Schema{Not: &jsonschema.Schema{Required: []string{"path"}}}
 	return s
 }
 

@@ -39,7 +39,8 @@ resources:
 replicas: 1
 
 healthcheck:
-  path: /healthz
+  type: http            # http (default) or tcp
+  path: /healthz        # http only
   port: 3000
   initial_delay: 10
   period: 15
@@ -64,6 +65,27 @@ Fields are split between the UI (stored in the database) and `canette.yaml` (com
 | `secrets` | UI only (values); `canette.yaml` can list names | Secret values are never stored in the file |
 | `security` | `canette.yaml` only | Opt-in [hardened mode](/docs/security/hardened-mode). An invalid `security` block fails the deployment instead of being ignored |
 | `ingress.enabled` | UI as default, `canette.yaml` overrides | `false` suppresses the HTTPRoute for this deployment only — equivalent to setting the app's visibility to Private in the UI |
+
+## Healthcheck
+
+With a `healthcheck` block, canette adds a readiness probe to the app's container. Until the probe passes, the app gets no traffic and the deployment isn't reported live. If a running app stops passing it, it is taken out of traffic until it passes again. The probe never restarts the container. Without the block, the app counts as ready as soon as its container runs.
+
+| Field | Default | Description |
+|-------|---------|-------------|
+| `type` | `http` | `http` sends a GET request to `path` and passes on a 2xx or 3xx status. `tcp` passes when the port accepts a connection |
+| `path` | `/` | The path to request. Only for `http`: with `tcp` it is an error |
+| `port` | The app's port | The port to probe |
+| `initial_delay` | `5` | Seconds after the container starts before the first probe |
+| `period` | `10` | Seconds between probes |
+
+Use `tcp` for apps that don't speak HTTP, such as databases and caches:
+
+```yaml
+healthcheck:
+  type: tcp
+```
+
+A TCP check proves that the port accepts connections, not that the app answers requests correctly. Healthchecks don't apply to cron jobs. An invalid `healthcheck` block (an unknown `type`, or a `path` with `tcp`) is shown as a warning in the deploy log, and the app is deployed without a readiness probe.
 
 ## Build detection
 

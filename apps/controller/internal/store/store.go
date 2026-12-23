@@ -13,6 +13,7 @@ import (
 	"go.uber.org/zap"
 
 	"canette.dev/controller/internal/config"
+	"canette.dev/lib/canetteyaml"
 )
 
 // deploymentSnapshot is the parsed content of deployments.deployment_snapshot.
@@ -136,7 +137,8 @@ type PasswordGateSpec struct {
 // Healthcheck describes a resolved readinessProbe, built only when
 // canette.yaml's healthcheck block is present — see GetAppConfig.
 type Healthcheck struct {
-	Path                string
+	Type                string // canetteyaml.HealthcheckHTTP or HealthcheckTCP
+	Path                string // only for HealthcheckHTTP
 	Port                int
 	InitialDelaySeconds int
 	PeriodSeconds       int
@@ -244,28 +246,15 @@ func (s *Store) GetAppConfig(ctx context.Context, dep DeployingDeployment) (*App
 
 	// Healthcheck: canette.yaml only, no DB/snapshot fallback — absence of the
 	// block means no probe is generated at all (matches today's behavior for
-	// every app that hasn't opted in).
+	// every app that hasn't opted in). An invalid block is a warning in the
+	// deploy log and no probe, like any other unreadable canette.yaml setting.
 	var healthcheck *Healthcheck
 	if cfg.Healthcheck != nil {
-		hc := &Healthcheck{
-			Path:                cfg.Healthcheck.Path,
-			Port:                port,
-			InitialDelaySeconds: 5,
-			PeriodSeconds:       10,
+		if err := cfg.Healthcheck.Validate(); err != nil {
+			configWarnings = append(configWarnings, err.Error()+"; deploying without a readiness probe")
+		} else {
+			healthcheck = resolveHealthcheck(cfg.Healthcheck, port)
 		}
-		if hc.Path == "" {
-			hc.Path = "/"
-		}
-		if cfg.Healthcheck.Port != nil && *cfg.Healthcheck.Port > 0 {
-			hc.Port = *cfg.Healthcheck.Port
-		}
-		if cfg.Healthcheck.InitialDelay != nil && *cfg.Healthcheck.InitialDelay >= 0 {
-			hc.InitialDelaySeconds = *cfg.Healthcheck.InitialDelay
-		}
-		if cfg.Healthcheck.Period != nil && *cfg.Healthcheck.Period > 0 {
-			hc.PeriodSeconds = *cfg.Healthcheck.Period
-		}
-		healthcheck = hc
 	}
 
 	const maxReplicas = 20
@@ -338,6 +327,35 @@ func (s *Store) GetAppConfig(ctx context.Context, dep DeployingDeployment) (*App
 		Security:       security,
 		ConfigWarnings: configWarnings,
 	}, errors.Join(securityErr, parseErr)
+}
+
+// resolveHealthcheck applies the defaults to a valid healthcheck block.
+func resolveHealthcheck(spec *config.HealthcheckSpec, appPort int) *Healthcheck {
+	hc := &Healthcheck{
+		Type:                spec.Type,
+		Port:                appPort,
+		InitialDelaySeconds: 5,
+		PeriodSeconds:       10,
+	}
+	if hc.Type == "" {
+		hc.Type = canetteyaml.HealthcheckHTTP
+	}
+	if hc.Type == canetteyaml.HealthcheckHTTP {
+		hc.Path = spec.Path
+		if hc.Path == "" {
+			hc.Path = "/"
+		}
+	}
+	if spec.Port != nil && *spec.Port > 0 {
+		hc.Port = *spec.Port
+	}
+	if spec.InitialDelay != nil && *spec.InitialDelay >= 0 {
+		hc.InitialDelaySeconds = *spec.InitialDelay
+	}
+	if spec.Period != nil && *spec.Period > 0 {
+		hc.PeriodSeconds = *spec.Period
+	}
+	return hc
 }
 
 // GetSecrets returns all secrets (encrypted) for an app.
