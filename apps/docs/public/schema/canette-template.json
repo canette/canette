@@ -305,10 +305,36 @@
             "default": 1
           },
           "healthcheck": {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "tcp"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "path"
+                ]
+              }
+            },
             "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "http",
+                  "tcp"
+                ],
+                "description": "How to probe the app. \"http\" (the default) sends GET requests to path. \"tcp\" only checks that the port accepts connections, for apps that don't speak HTTP, such as databases and caches; path is not allowed with it.",
+                "default": "http"
+              },
               "path": {
                 "type": "string",
-                "description": "HTTP path that returns a 2xx or 3xx status when the app is healthy. Defaults to \"/\".",
+                "description": "HTTP path that returns a 2xx or 3xx status when the app is healthy. Defaults to \"/\". Only for type http.",
                 "examples": [
                   "/healthz"
                 ]

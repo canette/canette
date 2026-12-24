@@ -36,6 +36,10 @@ apps:
       limits:
         cpu: 500m
         memory: 1Gi
+    # Ready once port 5432 accepts connections, so a database that hangs
+    # at startup isn't reported live.
+    healthcheck:
+      type: tcp
     security:
       hardened: true
       # The image's own postgres user. Also works on a data directory that a

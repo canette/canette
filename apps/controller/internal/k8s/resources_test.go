@@ -308,6 +308,27 @@ func TestBuildResources_ReadinessProbeWhenHealthcheckSet(t *testing.T) {
 	}
 }
 
+func TestBuildResources_TCPReadinessProbe(t *testing.T) {
+	cfg := baseDeployConfig()
+	cfg.Healthcheck = &HealthcheckSpec{TCP: true, Port: 5432, InitialDelaySeconds: 5, PeriodSeconds: 10}
+	res := BuildResources(cfg)
+
+	probe, ok := mainContainer(t, res)["readinessProbe"].(map[string]interface{})
+	if !ok {
+		t.Fatal("expected readinessProbe to be set for a tcp healthcheck")
+	}
+	if _, hasHTTP := probe["httpGet"]; hasHTTP {
+		t.Errorf("tcp healthcheck rendered an httpGet probe: %v", probe)
+	}
+	tcp, _ := probe["tcpSocket"].(map[string]interface{})
+	if tcp["port"] != 5432 {
+		t.Errorf("readinessProbe.tcpSocket = %v, want port=5432", tcp)
+	}
+	if probe["initialDelaySeconds"] != 5 || probe["periodSeconds"] != 10 {
+		t.Errorf("readinessProbe timing = %v, want initialDelaySeconds=5 periodSeconds=10", probe)
+	}
+}
+
 func TestBuildResources_NoReadinessProbeWhenHealthcheckAbsent(t *testing.T) {
 	cfg := baseDeployConfig()
 	cfg.Healthcheck = nil

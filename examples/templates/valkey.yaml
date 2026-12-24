@@ -37,5 +37,9 @@ apps:
       limits:
         cpu: 250m
         memory: 256Mi
+    # Ready once port 6379 accepts connections, so a Valkey that hangs
+    # at startup isn't reported live.
+    healthcheck:
+      type: tcp
     security:
       hardened: true

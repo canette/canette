@@ -109,3 +109,18 @@ func (s SecuritySpec) Validate() error {
 	}
 	return nil
 }
+
+// Validate checks the healthcheck block. Messages name the field, since they
+// are shown to the user in the deployment log.
+func (h HealthcheckSpec) Validate() error {
+	switch h.Type {
+	case "", HealthcheckHTTP:
+	case HealthcheckTCP:
+		if h.Path != "" {
+			return fmt.Errorf("healthcheck.path is only used by an http check; remove it, or remove type: tcp")
+		}
+	default:
+		return fmt.Errorf("healthcheck.type %q is not supported; use %q or %q", h.Type, HealthcheckHTTP, HealthcheckTCP)
+	}
+	return nil
+}

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -222,6 +223,39 @@ func TestSecurityConstraintsMatchValidator(t *testing.T) {
 		}
 		if !wp.UniqueItems || *wp.MaxItems != uint64(canetteyaml.MaxWritablePaths) {
 			t.Errorf("%s: writable_paths uniqueItems=%v maxItems=%v", name, wp.UniqueItems, *wp.MaxItems)
+		}
+	}
+}
+
+// The schema must agree with HealthcheckSpec.Validate: type is http or tcp,
+// and a tcp check has no path.
+func TestHealthcheckConstraintsMatchValidator(t *testing.T) {
+	cases := []struct {
+		spec canetteyaml.HealthcheckSpec
+		want bool
+	}{
+		{canetteyaml.HealthcheckSpec{}, true},
+		{canetteyaml.HealthcheckSpec{Path: "/healthz"}, true},
+		{canetteyaml.HealthcheckSpec{Type: "http", Path: "/healthz"}, true},
+		{canetteyaml.HealthcheckSpec{Type: "tcp"}, true},
+		{canetteyaml.HealthcheckSpec{Type: "tcp", Path: "/healthz"}, false},
+		{canetteyaml.HealthcheckSpec{Type: "exec"}, false},
+	}
+	for name, s := range schemas(t) {
+		hc := s.Properties.Value("healthcheck")
+		if hc == nil || hc.If == nil || hc.Then == nil || hc.Then.Not == nil {
+			t.Fatalf("%s: healthcheck has no tcp/path rule", name)
+		}
+		tcpConst := hc.If.Properties.Value("type").Const
+		for _, tc := range cases {
+			schemaOK := slices.Contains(hc.Properties.Value("type").Enum, any(tc.spec.Type)) || tc.spec.Type == ""
+			if tc.spec.Type == tcpConst && slices.Equal(hc.Then.Not.Required, []string{"path"}) && tc.spec.Path != "" {
+				schemaOK = false
+			}
+			validatorOK := tc.spec.Validate() == nil
+			if schemaOK != tc.want || validatorOK != tc.want {
+				t.Errorf("%s: %+v: schema=%v validator=%v, want %v", name, tc.spec, schemaOK, validatorOK, tc.want)
+			}
 		}
 	}
 }

@@ -237,6 +237,7 @@ resources:
 replicas: 1
 
 healthcheck:
+  type: http            # http (default) | tcp, for non-HTTP apps; path is http only
   path: /healthz
   port: 3000
   initial_delay: 10
