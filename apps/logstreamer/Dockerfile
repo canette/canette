@@ -1,4 +1,4 @@
-FROM golang:1.26.2-alpine AS builder
+FROM golang:1.27.5-alpine AS builder
 WORKDIR /src
 
 COPY apps/logstreamer/go.mod apps/logstreamer/go.sum ./apps/logstreamer/

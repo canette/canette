@@ -1,4 +1,4 @@
-FROM golang:1.26.2-alpine AS canette-bins
+FROM golang:1.27.5-alpine AS canette-bins
 
 WORKDIR /src
 COPY apps/builder/go.mod apps/builder/go.sum ./apps/builder/
