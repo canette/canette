@@ -403,7 +403,7 @@ func (p *TrivyProvider) waitForPod(ctx context.Context, log *zap.Logger, jobName
 			return "", fmt.Errorf("list pods: %w", err)
 		}
 		for _, pod := range pods.Items {
-			if pod.Name != "" && pod.Status.Phase != "" && pod.Status.Phase != corev1.PodUnknown {
+			if pod.Name != "" && pod.Status.Phase != "" {
 				log.Debug("scan pod found", zap.String("pod", pod.Name))
 				return pod.Name, nil
 			}

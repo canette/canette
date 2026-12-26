@@ -644,7 +644,7 @@ func (b *Builder) waitForPod(ctx context.Context, log *zap.Logger, jobName strin
 			return "", fmt.Errorf("list pods: %w", err)
 		}
 		for _, p := range pods.Items {
-			if p.Name != "" && p.Status.Phase != "" && p.Status.Phase != corev1.PodUnknown {
+			if p.Name != "" && p.Status.Phase != "" {
 				log.Debug("pod found", zap.String("pod", p.Name), zap.String("phase", string(p.Status.Phase)))
 				return p.Name, nil
 			}
