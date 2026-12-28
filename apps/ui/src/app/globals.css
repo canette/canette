@@ -56,6 +56,20 @@
   --color-info: var(--info);
   --color-info-text: var(--info-text);
   --color-info-soft: var(--info-soft);
+
+  /* Collapsible: overflow is clipped only while animating, so focus rings and
+     popovers inside an open section aren't cut off. */
+  --animate-collapsible-open: collapsible-open 200ms ease-out;
+  --animate-collapsible-close: collapsible-close 200ms ease-out;
+
+  @keyframes collapsible-open {
+    from { height: 0; overflow: hidden; }
+    to { height: var(--radix-collapsible-content-height); overflow: hidden; }
+  }
+  @keyframes collapsible-close {
+    from { height: var(--radix-collapsible-content-height); overflow: hidden; }
+    to { height: 0; overflow: hidden; }
+  }
 }
 
 :root {
