@@ -572,7 +572,7 @@ export default function CredentialsPage({ params }: { params: Promise<{ id: stri
                       <ChevronRight size={12} className={`transition-transform duration-150 ${dialogKnownHostsOpen ? "rotate-90" : ""}`} />
                       Advanced
                     </CollapsibleTrigger>
-                    <CollapsibleContent className="mt-3 flex flex-col gap-1.5">
+                    <CollapsibleContent className="pt-3 flex flex-col gap-1.5">
                       <Label htmlFor="dialog-known-hosts">
                         Known hosts <span className="ml-1 text-xs font-normal text-muted-foreground">optional</span>
                       </Label>

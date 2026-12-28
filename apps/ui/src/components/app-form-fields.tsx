@@ -446,7 +446,7 @@ export function AppFormFields({
             <span className="text-muted-foreground">({value.envRows.filter((r) => r.key).length})</span>
           )}
         </CollapsibleTrigger>
-        <CollapsibleContent className="mt-3 flex flex-col gap-2">
+        <CollapsibleContent className="pt-3 flex flex-col gap-2">
           {value.envRows.map((row, ri) => {
             const resolved = !row.isSecret && slugMap && hasTemplateVars(row.value)
               ? resolveTemplateVars(row.value, slugMap)
@@ -543,7 +543,7 @@ export function AppFormFields({
           <span>{advancedOpen ? "▾" : "▸"}</span>
           <span>Advanced configuration</span>
         </CollapsibleTrigger>
-        <CollapsibleContent className="mt-2 flex flex-col gap-1.5">
+        <CollapsibleContent className="pt-2 flex flex-col gap-1.5">
           <p className="text-xs text-muted-foreground">
             Runtime, resource, and ingress settings as <code>canette.yaml</code>. Applied at deploy time; a repo&apos;s <code>canette.yaml</code> overrides these.
           </p>
