@@ -6,6 +6,12 @@ import type { AppDeploymentType, AppTemplate, AppSourceType, TemplateApp, Templa
 
 const MAX_TEMPLATE_SIZE = 50 * 1024
 
+// Each YAML alias (*name) repeats its anchor's whole content in the response,
+// so without a limit a small template can expand to hundreds of megabytes.
+// Nested aliases multiply, so values that are returned as they are must also
+// be scalars (env values, secret descriptions).
+const MAX_TEMPLATE_ALIASES = 20
+
 // Fields consumed directly into the App row or as separate API calls.
 // Everything else is serialised back to YAML and stored as canetteConfig.
 // The template JSON Schema (tools/canette-schema/template.go) must describe
@@ -101,6 +107,11 @@ function parseTemplateApp(raw: Record<string, unknown>, index: number): Template
   if (env !== undefined && (typeof env !== "object" || Array.isArray(env) || env === null)) {
     throw new ServiceError(`App '${name}': env must be a key-value map`, "INVALID_TEMPLATE", 400)
   }
+  for (const [key, value] of Object.entries(env ?? {})) {
+    if (typeof value === "object" && value !== null) {
+      throw new ServiceError(`App '${name}': env value '${key}' must be a single value, not a list or map`, "INVALID_TEMPLATE", 400)
+    }
+  }
 
   const secrets = raw.secrets
   if (secrets !== undefined) {
@@ -114,6 +125,10 @@ function parseTemplateApp(raw: Record<string, unknown>, index: number): Template
           "INVALID_TEMPLATE",
           400,
         )
+      }
+      const description = typeof s === "string" ? undefined : (s as Record<string, unknown>).description
+      if (typeof description === "object" && description !== null) {
+        throw new ServiceError(`App '${name}': a secret's description must be text`, "INVALID_TEMPLATE", 400)
       }
     }
   }
@@ -171,8 +186,11 @@ export async function parseTemplate(input: { yaml: string }): Promise<AppTemplat
 
   let doc: unknown
   try {
-    doc = load(yamlContent)
-  } catch {
+    doc = load(yamlContent, { maxAliases: MAX_TEMPLATE_ALIASES })
+  } catch (e) {
+    if (e instanceof Error && e.message.includes("maxAliases")) {
+      throw new ServiceError(`Template uses more than ${MAX_TEMPLATE_ALIASES} YAML aliases (*name)`, "INVALID_TEMPLATE", 400)
+    }
     throw new ServiceError("Invalid YAML: could not parse template", "INVALID_YAML", 400)
   }
 

@@ -263,4 +263,30 @@ ${app}
       })
     })
   })
+
+  describe("YAML aliases", () => {
+    const app = (rest: string) => `name: t\napps:\n  - name: Web\n    slug: web\n${rest}`
+
+    it("allows a few, for settings that apps share", async () => {
+      const result = await parseTemplate({
+        yaml: app("    env: &shared {LOG_LEVEL: info, SINCE: 2024-01-01}\n  - name: Worker\n    slug: worker\n    env: *shared\n"),
+      })
+      expect(result.apps[1]!.env).toEqual(result.apps[0]!.env!)
+    })
+
+    it("limits them, so a small template can't expand into a huge response", async () => {
+      const volumes = Array.from({ length: 21 }, (_, i) => `      - {type: configmap, mount_path: /etc/${i}.conf, config: *c}\n`)
+      const yaml = app(`    volumes:\n      - {type: configmap, mount_path: /etc/x.conf, config: &c {content: x}}\n${volumes.join("")}`)
+      await expect(parseTemplate({ yaml })).rejects.toMatchObject({
+        code: "INVALID_TEMPLATE",
+        message: "Template uses more than 20 YAML aliases (*name)",
+      })
+    })
+
+    it("rejects nested env values and secret descriptions, which aliases could multiply", async () => {
+      for (const rest of ["    env: {A: [1, 2]}\n", "    env: {A: {b: c}}\n", "    secrets: [{name: A, description: [x]}]\n"]) {
+        await expect(parseTemplate({ yaml: app(rest) })).rejects.toMatchObject({ code: "INVALID_TEMPLATE" })
+      }
+    })
+  })
 })
