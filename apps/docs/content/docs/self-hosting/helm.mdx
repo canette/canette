@@ -175,7 +175,7 @@ The most one app may ask for through `resources` and `replicas` in its [canette.
 | `controller.maxResources.memory` | `4Gi` | Max memory request and limit of an app's container |
 | `controller.maxResources.replicas` | `5` | Max pods per app. Doesn't apply to cron jobs |
 
-The chart refuses to render when a value in `api.defaultResources` is above its maximum, since every app that uses the defaults would then fail to deploy. To cap what a whole project uses in total, see [Resource quotas](/docs/security/platform-security#resource-quotas-optional).
+The chart refuses to render when a value in `api.defaultResources` is above its maximum, since every app that uses the defaults would then fail to deploy. The maximums are per app and meant to catch mistakes, not to stop someone from over-allocating with many apps. For that, see [Resource quotas](/docs/security/platform-security#resource-quotas-optional) and [Limiting canette as a whole](/docs/security/platform-security#limiting-canette-as-a-whole).
 
 <Callout type="warn">
   **Upgrading from a version without `controller.maxResources`:** CPU and memory had no maximum before, and replicas above 20 were silently reduced to 20. Apps above the new maximums keep running, but their next deploy fails. Raise the values before upgrading if any app needs more.

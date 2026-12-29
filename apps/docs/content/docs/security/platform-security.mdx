@@ -127,9 +127,36 @@ The Helm values are the only source for these labels. If someone changes a label
 
 One app can ask for at most 2 CPU, `4Gi` of memory and 5 replicas by default. A deployment above that fails before anything is applied, with a message in the deploy log. Change the maximums with the [`controller.maxResources`](/docs/self-hosting/helm#app-resource-maximums) Helm values.
 
+The maximums are there to catch mistakes, such as a typo that asks for 64 CPUs. They are not a security boundary: they apply to each app, and nothing limits how many apps or projects someone creates. To protect the cluster from over-allocation, use the Kubernetes controls below.
+
 ### Resource quotas (optional)
 
 Admins can cap what one project may use in total with a `ResourceQuota` (`canette-quota`), and limit single containers or volumes with a `LimitRange` (`canette-limits`). Both are off by default and configured with the `controller.namespaceQuota` and `controller.namespaceLimitRange` Helm values. When a quota is set, leave room for one extra pod: a rolling update starts the new pod before stopping the old one.
+
+```yaml
+controller:
+  namespaceQuota:
+    enabled: true
+    hard:
+      requests.cpu: "4"
+      requests.memory: 8Gi
+      limits.cpu: "8"
+      limits.memory: 16Gi
+      pods: "30"
+```
+
+Kubernetes enforces the quota, however many apps the project has. An app that doesn't fit is applied, but its pods can't be created, so its rollout fails. The values are the same for every project and take effect in a project's namespace on its next deploy.
+
+### Limiting canette as a whole
+
+A quota applies to one project, and users can create more projects. To limit what all apps use together, or to protect other workloads in the same cluster, use the cluster's own controls. canette doesn't configure these:
+
+- **A separate node pool with a maximum size.** This is the only hard limit on the total. Run the apps on their own nodes and cap the pool in your autoscaler, for example with the maximum node count in Cluster Autoscaler or `limits` on a Karpenter `NodePool`. When the pool is full, new app pods stay `Pending` and the rest of the cluster isn't affected. canette has no setting for app scheduling, so add the node selector and toleration to the pods at admission, with a policy engine such as [Kyverno](https://kyverno.io) or the [`PodNodeSelector`](https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#podnodeselector) admission plugin (node selector only).
+- **Pod priority.** App pods get the cluster's default priority. Give your important workloads a [`PriorityClass`](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/) with a higher value, so Kubernetes schedules them first and can evict app pods to make room.
+- **Admission policies.** A [`ValidatingAdmissionPolicy`](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/) or a policy engine can enforce your own rules on each object. Select project namespaces by the label `app.kubernetes.io/managed-by: canette`. If a policy rejects an object canette applies, the deployment fails with the policy's message.
+- **A separate cluster.** The strongest isolation, if you don't trust the people who deploy.
+
+You can also add your own `ResourceQuota` to one project's namespace, for example for a tighter limit than the rest. Don't name it `canette-quota`, which canette manages. It is lost if the namespace is recreated, such as when the project's slug changes.
 
 ---
 

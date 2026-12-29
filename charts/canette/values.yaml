@@ -424,7 +424,8 @@ controller:
   # The most one app may ask for in canette.yaml. A deployment above a max fails
   # with a message naming the field and the max. Apps already running aren't
   # affected until their next deploy. api.defaultResources must fit within it.
-  # "" or 0 means no max.
+  # "" or 0 means no max. This catches mistakes, it is not a security boundary:
+  # it doesn't limit the number of apps. Use namespaceQuota to cap a project.
   maxResources:
     cpu: "2"       # max CPU request and limit of the app's container
     memory: 4Gi    # max memory request and limit of the app's container
