@@ -28,7 +28,7 @@ type PermissionGroup = {
 //   change:  projects (create/update), apps, deployments (trigger/redeploy/stop),
 //            access (enable/disable_webhook)
 //   delete:  env (set/delete), volumes (create/update/delete)
-//   secrets: env (request_secret), access (*_password_protection)
+//   secrets: env (generate/compose/request_secret), access (*_password_protection)
 // The docs tools read public documentation only and need no line here.
 //
 // The grant is all-or-nothing: these are not selectable scopes, so nothing on
@@ -70,8 +70,10 @@ const PERMISSION_GROUPS: PermissionGroup[] = [
   {
     id: "secrets",
     icon: KeyRound,
-    summary: "Never sees secret values. It can ask you to enter them on a canette page",
+    summary: "Set and replace secrets, without ever seeing their values",
     details: [
+      "Generate random secrets, without replacing existing ones",
+      "Build a secret from other secrets in the same project, which can replace an existing secret",
       "Ask you to enter secret values yourself",
       "Ask you to set, change or remove an app's password protection yourself",
     ],

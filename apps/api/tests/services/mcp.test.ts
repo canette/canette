@@ -297,6 +297,8 @@ describe("services/mcp runtime diagnostics", () => {
         ["set_env_var", { key: "A", value: "b" }],
         ["delete_env_var", { key: "A" }],
         ["request_secret", { keys: ["A"] }],
+        ["generate_secret", { key: "A" }],
+        ["compose_secret", { key: "A", value_from: "{{apps.web.secrets.DATABASE_URL}}" }],
       ] as const) {
         const result = await handleTool(tool, { app_id: appId, ...args }, "outsiderId")
         expect(result.isError).toBe(true)
@@ -360,6 +362,36 @@ describe("services/mcp runtime diagnostics", () => {
         const result = await handleTool("request_secret", args, "userId")
         expect(result.isError).toBe(true)
       }
+    })
+  })
+
+  describe("generate_secret and compose_secret", () => {
+    it("wires a database and a web app without returning a value", async () => {
+      const projectId = "11111111-2222-3333-4444-555555555555"
+      const source = { sourceType: "git" as const, gitUrl: "https://github.com/example/repo" }
+      const pg = await createApp(db, projectId, "userId", { ...source, name: "pg", slug: "pg" })
+      const client = await createApp(db, projectId, "userId", { ...source, name: "client", slug: "client" })
+      const stored = async (id: string, key: string) =>
+        decrypt((await db.selectFrom("secrets").select("encrypted_value").where("app_id", "=", id).where("key", "=", key).executeTakeFirstOrThrow()).encrypted_value)
+
+      const generated = await handleTool("generate_secret", { app_id: pg.id, key: "PW" }, "userId")
+      expect(generated.isError).toBeUndefined()
+      const password = await stored(pg.id, "PW")
+      expect(text(generated)).not.toContain(password)
+      const again = await handleTool("generate_secret", { app_id: pg.id, key: "PW" }, "userId")
+      expect(JSON.parse(text(again)).code).toBe("CONFLICT")
+
+      const compose = (args: object) =>
+        handleTool("compose_secret", { app_id: client.id, key: "DB_URL", value_from: "pg://{{apps.pg.secrets.PW}}@{{apps.pg.slug}}", ...args }, "userId")
+      await handleTool("set_env_var", { app_id: client.id, key: "DB_URL", value: "plain" }, "userId")
+      const refused = await compose({})
+      expect(JSON.parse(text(refused))).toMatchObject({ code: "CONFLICT", error: expect.stringContaining("replace: true") })
+
+      const composed = await compose({ replace: true })
+      expect(composed.isError).toBeUndefined()
+      expect(text(composed)).not.toContain(password)
+      expect(await stored(client.id, "DB_URL")).toBe(`pg://${password}@pg`)
+      expect(JSON.parse(text(await compose({}))).code).toBe("CONFLICT")
     })
   })
 

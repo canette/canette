@@ -64,6 +64,8 @@ Local dev: provide a PostgreSQL database and set `DATABASE_URL` in `apps/api/.en
 ### Secrets
 App secrets (env vars) are encrypted at rest with AES-256-GCM. The master key comes from a Kubernetes Secret created at Helm install time. The API encrypts values when storing them; the Go controller decrypts them at deploy time and creates Kubernetes Secrets in the app's namespace. Secret values are never logged, never returned by the API after being set, and never stored in plaintext.
 
+A secret can be built from secrets of other apps in the same project (#379): `composeSecret` in `apps/api/src/services/secrets.ts` renders a `value_from` expression (syntax only in `secret-refs.ts`) and stores the result as an ordinary secret. It is a one-time copy, not a live reference, and it only looks up apps by the app's own `project_id`. `generateSecret` stores a random value and never replaces an existing one. REST takes the expression as `valueFrom`; a plain `value` is never interpreted. Errors name the reference, never a value.
+
 ### Build jobs
 Each build runs as a Kubernetes Job in the build namespace configured through Helm (see `canette.buildNamespace`), separate from the platform services. The job has two stages:
 1. `git-clone` — init container, clones the source into a shared `emptyDir` volume

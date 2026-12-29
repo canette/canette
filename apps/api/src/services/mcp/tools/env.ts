@@ -3,8 +3,8 @@ import { ServiceError } from "../../errors"
 import { getProjectByRef } from "../../projects"
 import { getAppById } from "../../apps"
 import { listEnvVars, upsertEnvVar, deleteEnvVar, MAX_ENV_VALUE_BYTES } from "../../env-vars"
-import { listSecrets, validateSecretKey } from "../../secrets"
-import { arg } from "../args"
+import { composeSecret, generateSecret, listSecrets, validateSecretKey } from "../../secrets"
+import { arg, argBool } from "../args"
 import { REDEPLOY_NOTE } from "../notes"
 import { appUiUrl, defineTool, err, notFound, ok, type ToolResult } from "../tool"
 
@@ -41,7 +41,7 @@ export const envTools = [
   defineTool({
     name: "set_env_var",
     description:
-      "Create or update a plaintext environment variable on an app. Takes effect on the next deployment; env vars are injected at runtime, so apply the change with redeploy_deployment on the live deployment (get_app's liveDeployment), not trigger_deployment (no rebuild needed). Do NOT use this for secrets (passwords, tokens, API keys, connection strings with credentials): values are stored unencrypted and are readable by the whole team. Use request_secret for those instead.",
+      "Create or update a plaintext environment variable on an app. Takes effect on the next deployment; env vars are injected at runtime, so apply the change with redeploy_deployment on the live deployment (get_app's liveDeployment), not trigger_deployment (no rebuild needed). Do NOT use this for secrets (passwords, tokens, API keys, connection strings with credentials): values are stored unencrypted and are readable by the whole team. Use generate_secret, compose_secret or request_secret for those instead.",
     inputSchema: {
       type: "object",
       properties: {
@@ -66,9 +66,74 @@ export const envTools = [
     },
   }),
   defineTool({
+    name: "generate_secret",
+    description:
+      "Set a secret on an app to a new random value (48 hex characters) that canette generates and never shows you or the user. Use it for passwords and keys that only need to be random, such as the password of a new database (set it before the database's first deployment) or a session signing key. Other apps in the project can then use the value through compose_secret. Fails if the key is already set: an existing value is never replaced, because that would lock apps out of an initialized database.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        app_id: { type: "string", description: "App ID" },
+        key: { type: "string", description: "Secret name: uppercase letters, digits and underscores (e.g. POSTGRES_PASSWORD)" },
+      },
+      required: ["app_id", "key"],
+    },
+    handler: async (args, userId) => {
+      const appId = arg(args, "app_id")
+      const key = arg(args, "key")
+      if (!appId) return err("app_id is required")
+      if (!key) return err("key is required")
+      const app = await getAppById(db, appId, userId)
+      if (!app) return notFound("App not found or access denied")
+      const secret = await generateSecret(db, app.id, key)
+      return ok({ key: secret.key, note: REDEPLOY_NOTE })
+    },
+  }),
+  defineTool({
+    name: "compose_secret",
+    description:
+      "Set a secret on an app from secrets that apps in the same project already have, without the values passing through you. Use it to give a web app the connection string of a database app, e.g. value_from \"postgres://app:{{apps.db.secrets.POSTGRES_PASSWORD | urlencode}}@{{apps.db.slug}}:5432/app\", where db is the database app's slug. The value is copied once: if a source secret changes later, call this again with replace: true.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        app_id: { type: "string", description: "ID of the app that gets the secret" },
+        key: { type: "string", description: "Secret name: uppercase letters, digits and underscores (e.g. DATABASE_URL)" },
+        value_from: {
+          type: "string",
+          description:
+            "Text with references: {{apps.<slug>.secrets.<KEY>}} is another app's secret, {{apps.<slug>.slug}} its slug, which is also its hostname inside the project. Add | urlencode to a secret used inside a URL. At least one secret reference is required. Never write a password in the text itself.",
+        },
+        replace: {
+          type: "boolean",
+          description: "Replace the key if it is already set as a secret or a plain env var (default false). The old value can't be recovered.",
+        },
+      },
+      required: ["app_id", "key", "value_from"],
+    },
+    handler: async (args, userId) => {
+      const appId = arg(args, "app_id")
+      const key = arg(args, "key")
+      const valueFrom = arg(args, "value_from")
+      if (!appId) return err("app_id is required")
+      if (!key) return err("key is required")
+      if (!valueFrom) return err("value_from is required")
+      const replace = argBool(args, "replace") ?? false
+      const app = await getAppById(db, appId, userId)
+      if (!app) return notFound("App not found or access denied")
+      try {
+        const secret = await composeSecret(db, app, key, valueFrom, { keepExisting: !replace, replaceEnvVar: replace })
+        return ok({ key: secret.key, note: REDEPLOY_NOTE })
+      } catch (e) {
+        if (e instanceof ServiceError && e.code === "CONFLICT") {
+          return err(`${key} is already set on this app. Pass replace: true to replace it; the old value can't be recovered`, e.code)
+        }
+        throw e
+      }
+    },
+  }),
+  defineTool({
     name: "request_secret",
     description:
-      "Ask the user to set one or more secrets (passwords, tokens, API keys, connection strings with credentials) on an app, without the value passing through you. Returns a link to a canette page where the logged-in user types the values; the link itself grants no access. Give the link to the user and wait until they say they are done — never ask for the value in the conversation. Then check secretKeys with list_env_vars and apply with redeploy_deployment. If a key already exists as a plain env var, the page offers to convert it.",
+      "Ask the user to set one or more secrets that only they can supply (API keys, tokens, credentials of external services) on an app, without the value passing through you. For a password that only has to be random use generate_secret, and for a connection string to another app in the project use compose_secret. Returns a link to a canette page where the logged-in user types the values; the link itself grants no access. Give the link to the user and wait until they say they are done — never ask for the value in the conversation. Then check secretKeys with list_env_vars and apply with redeploy_deployment. If a key already exists as a plain env var, the page offers to convert it.",
     inputSchema: {
       type: "object",
       properties: {
