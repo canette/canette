@@ -144,6 +144,9 @@ type AppFormFieldsProps = {
   // When true, hides the in-form Source toggle — for pages where a page-level
   // chooser (e.g. SourceChooser) already owns that decision.
   hideSourceToggle?: boolean
+  // Template-only: the app already exists, so only its env can still change
+  // (the wizard writes env after creating the app, and may have to retry it).
+  created?: boolean
 }
 
 // ── Component ────────────────────────────────────────────────────────────────
@@ -160,6 +163,7 @@ export function AppFormFields({
   autoSlug = false,
   autoFocus = false,
   hideSourceToggle = false,
+  created = false,
 }: AppFormFieldsProps) {
   const domain = useDomain()
   const slugEdited = useRef(false)
@@ -237,6 +241,7 @@ export function AppFormFields({
 
   return (
     <div className="flex flex-col gap-5">
+      <fieldset disabled={created} className="contents">
 
       {/* Name */}
       <div className="flex flex-col gap-1.5">
@@ -429,6 +434,8 @@ export function AppFormFields({
         />
       </div>}
 
+      </fieldset>
+
       {/* Environment & Secrets (collapsible) */}
       <Collapsible
         open={envOpen}
@@ -551,6 +558,7 @@ export function AppFormFields({
             value={value.canetteConfig}
             onChange={(e) => onChange({ canetteConfig: e.target.value })}
             className="font-mono text-xs min-h-[120px]"
+            disabled={created}
             placeholder="# optional — leave blank to use platform defaults"
           />
         </CollapsibleContent>

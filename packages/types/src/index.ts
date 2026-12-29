@@ -450,6 +450,13 @@ export interface TemplateSecret {
   description?: string
 }
 
+// The volume's name is derived from the mount path when it is created.
+export interface TemplateVolume {
+  type: VolumeType
+  mountPath: string
+  config: VolumeConfig
+}
+
 export interface TemplateApp {
   name: string
   slug: string
@@ -465,6 +472,7 @@ export interface TemplateApp {
   schedule?: string
   env?: Record<string, string>
   secrets?: TemplateSecret[]
+  volumes?: TemplateVolume[]
   canetteConfig?: string
 }
 

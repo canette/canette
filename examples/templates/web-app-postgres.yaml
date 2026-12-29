@@ -2,10 +2,9 @@
 #
 # A web app built from Git, backed by a private, hardened PostgreSQL 16.
 #
-# Replace git_url with your repository. Before the first deploy:
-#   1. Add a Persistent Volume to the database app on its settings page:
-#      mount path /data, size e.g. 5Gi.
-#   2. Deploy the database first, then the web app.
+# Replace git_url with your repository, and deploy the database before the web
+# app. The database's data lives on a 5 GiB persistent volume. Pick the size in
+# the wizard: it can't be changed later.
 #
 # The password is entered twice in the wizard: once as POSTGRES_PASSWORD on
 # the database, and once inside DATABASE_URL on the web app. They must match.
@@ -15,7 +14,7 @@
 # restarts, connections are refused for a few seconds.
 # See https://canette.dev/docs/configuration/templates#databases
 name: "Web app + PostgreSQL"
-description: "A web app built from Git and a private, hardened PostgreSQL 16. Add a persistent volume at /data to the database before the first deploy."
+description: "A web app built from Git and a private, hardened PostgreSQL 16 with a persistent volume."
 
 apps:
   - name: Web
@@ -62,6 +61,13 @@ apps:
       limits:
         cpu: 500m
         memory: 1Gi
+    volumes:
+      # Not under /var, where directory mounts are rejected. PGDATA is a
+      # subdirectory because PostgreSQL must own its data directory.
+      - type: pvc
+        mount_path: /data
+        config:
+          size: 5Gi
     # Ready once port 5432 accepts connections, so a database that hangs
     # at startup isn't reported live.
     healthcheck:

@@ -63,6 +63,35 @@ type TemplateApp struct {
 	// Secrets the app needs. The wizard asks for their values, which are
 	// never stored in the template.
 	Secrets []TemplateSecret `yaml:"secrets,omitempty"`
+	// Volumes to mount, created together with the app, before its first
+	// deploy. Mount paths must be unique within the app. An app with a pvc
+	// volume can't have replicas above 1.
+	Volumes []TemplateVolume `yaml:"volumes,omitempty"`
+}
+
+// TemplateVolume is a volume created with the app. canette names it after its
+// mount path.
+type TemplateVolume struct {
+	// "pvc" is a persistent disk that survives restarts and redeploys, for
+	// databases and uploads. "emptyDir" is scratch space, cleared on every
+	// restart. "configmap" mounts a single file with the given content.
+	Type string `yaml:"type" jsonschema:"required,enum=pvc,enum=emptyDir,enum=configmap"`
+	// Absolute path in the container: a directory for pvc and emptyDir, the
+	// file itself for configmap. pvc and emptyDir can't be mounted over
+	// system directories such as /var or /etc: use a path like /data.
+	MountPath string `yaml:"mount_path" jsonschema:"required,pattern=^/,maxLength=253,example=/data"`
+	// Settings that depend on the type.
+	Config TemplateVolumeConfig `yaml:"config,omitempty"`
+}
+
+// TemplateVolumeConfig holds the size or the content of a volume.
+type TemplateVolumeConfig struct {
+	// Size as a Kubernetes quantity. Required for pvc, where it can't be
+	// changed later; an optional limit for emptyDir.
+	Size string `yaml:"size,omitempty" jsonschema:"example=5Gi"`
+	// File content, required for configmap. Stored in plaintext, so never put
+	// secrets in it.
+	Content string `yaml:"content,omitempty"`
 }
 
 // TemplateSecret is a secret name, or an object with a name and a

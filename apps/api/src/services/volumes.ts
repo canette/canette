@@ -179,39 +179,24 @@ async function nameClearOfPendingDeletions(
   return null
 }
 
-// ── Service functions ─────────────────────────────────────────────────────────
-
-export async function listVolumes(db: DB, appId: string): Promise<AppVolume[]> {
-  const rows = await db
-    .selectFrom("app_volumes")
-    .selectAll()
-    .where("app_id", "=", appId)
-    .orderBy("created_at", "asc")
-    .execute()
-  return rows.map(mapVolume)
+export interface VolumeInput {
+  type: VolumeType
+  mountPath: string
+  config?: VolumeConfig
 }
 
-export async function createVolume(
-  db: DB,
-  appId: string,
-  userId: string,
-  input: {
-    type: VolumeType
-    mountPath: string
-    config?: VolumeConfig
-  }
-): Promise<AppVolume> {
-  const app = await getAppById(db, appId, userId)
-  if (!app) throw new ServiceError("Not found", "NOT_FOUND", 404)
-
+// validateVolumeInput checks everything about a new volume that doesn't need
+// the database, and returns its derived name and the config to store. Templates
+// run it too, so a bad volume fails when the template is parsed.
+export function validateVolumeInput(input: VolumeInput, appSlug: string): { name: string; config: VolumeConfig } {
   if (!["pvc", "emptyDir", "configmap"].includes(input.type)) {
     throw new ServiceError("type must be 'pvc', 'emptyDir', or 'configmap'", "VALIDATION_ERROR", 400)
   }
 
   validateMountPath(input.mountPath, input.type)
 
-  const derived = generateVolumeName(input.mountPath, app.slug)
-  if (derived === null) {
+  const name = generateVolumeName(input.mountPath, appSlug)
+  if (name === null) {
     throw new ServiceError(
       "App slug is too long to derive a volume name that fits Kubernetes' 63-character limit. Use a shorter app slug.",
       "VALIDATION_ERROR",
@@ -236,6 +221,32 @@ export async function createVolume(
     validateConfigMapContent(input.config?.content)
     config.content = input.config!.content!
   }
+
+  return { name, config }
+}
+
+// ── Service functions ─────────────────────────────────────────────────────────
+
+export async function listVolumes(db: DB, appId: string): Promise<AppVolume[]> {
+  const rows = await db
+    .selectFrom("app_volumes")
+    .selectAll()
+    .where("app_id", "=", appId)
+    .orderBy("created_at", "asc")
+    .execute()
+  return rows.map(mapVolume)
+}
+
+export async function createVolume(
+  db: DB,
+  appId: string,
+  userId: string,
+  input: VolumeInput
+): Promise<AppVolume> {
+  const app = await getAppById(db, appId, userId)
+  if (!app) throw new ServiceError("Not found", "NOT_FOUND", 404)
+
+  const { name: derived, config } = validateVolumeInput(input, app.slug)
 
   // The name check, PVC + replicas guard and the insert run in a single
   // transaction with SELECT ... FOR UPDATE on the apps row, to prevent TOCTOU

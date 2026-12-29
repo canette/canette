@@ -8,7 +8,7 @@ import { Callout } from "fumadocs-ui/components/callout"
 A **volume** mounts storage into an app's container at a given path. canette supports three types, covering persistent data, scratch space, and single-file configuration.
 
 <Callout type="info">
-  Volumes are configured after an app exists, on its settings page. They cannot be set during app creation, in `canette.yaml`, or in a [template](/docs/configuration/templates) — see [Not available at creation time](#not-available-at-creation-time) below.
+  Add volumes on an app's settings page, or declare them in a [template](/docs/configuration/templates) to have them created with the app. The form for creating a single app and `canette.yaml` have no volumes, see [Volumes at creation time](#volumes-at-creation-time) below.
 </Callout>
 
 ## Volume types
@@ -69,12 +69,8 @@ The volume name used for the underlying Kubernetes resource is derived automatic
 - Deleting a Persistent Volume or Config File volume permanently deletes the underlying Kubernetes resource and its data; deleting an Ephemeral volume has no separate cleanup since it never persisted anything
 - Deleting the app deletes all of its volumes and their data. Stopping the app keeps them, so a stopped app restarts with its data intact
 
-## Not available at creation time
+## Volumes at creation time
 
-Volumes are intentionally a post-creation, settings-page-only feature:
-
-- The app creation form has no volumes step
-- `canette.yaml` has no `volumes` field — unknown fields there are silently ignored, so adding one has no effect
-- A [`canette-template.yaml`](/docs/configuration/templates) app entry cannot declare volumes either
-
-Create the app first, then add volumes from its settings page.
+- A [`canette-template.yaml`](/docs/configuration/templates) app entry can declare `volumes`. The wizard creates them with the app, before its first deploy
+- The form for creating a single app has no volumes step. Create the app, then add volumes from its settings page before you deploy it
+- `canette.yaml` has no `volumes` field. Unknown fields there are silently ignored, so adding one has no effect

@@ -207,4 +207,86 @@ apps:
       code: "INVALID_TEMPLATE",
     })
   })
+
+  describe("volumes", () => {
+    const withVolumes = (volumes: string, app = "") => `
+name: test
+apps:
+  - name: DB
+    slug: db
+    source_type: image
+    image_url: postgres
+${app}
+    volumes: ${volumes}
+`
+
+    it("parses each type, and keeps volumes out of canetteConfig", async () => {
+      const { apps } = await parseTemplate({
+        yaml: withVolumes(
+          "[{type: pvc, mount_path: /data, config: {size: 5Gi}}, {type: emptyDir, mount_path: /cache}, {type: configmap, mount_path: /etc/app.conf, config: {content: x}}]",
+          "    replicas: 1",
+        ),
+      })
+      expect(apps[0].volumes).toEqual([
+        { type: "pvc", mountPath: "/data", config: { size: "5Gi" } },
+        { type: "emptyDir", mountPath: "/cache", config: {} },
+        { type: "configmap", mountPath: "/etc/app.conf", config: { content: "x" } },
+      ])
+      expect(apps[0].canetteConfig).toBe("replicas: 1\n")
+    })
+
+    it.each([
+      ["a mapping", "{type: pvc}", "volumes must be an array"],
+      ["a non-object entry", "[data]", "volume 1: must be an object"],
+      ["a missing type", "[{mount_path: /data}]", "volume 1: 'type' is required"],
+      ["an unknown type", "[{type: nfs, mount_path: /data}]", "volume '/data': type must be"],
+      ["a missing mount path", "[{type: emptyDir}]", "volume 1: 'mount_path' is required"],
+      ["a system directory", "[{type: emptyDir, mount_path: /var/lib/x}]", "volume '/var/lib/x': Directory mounts under /var"],
+      ["a pvc without a size", "[{type: pvc, mount_path: /data}]", "volume '/data': size is required"],
+      ["an invalid size", "[{type: pvc, mount_path: /data, config: {size: 5gb}}]", "volume '/data': size must be a valid"],
+      ["a size that isn't a string", "[{type: pvc, mount_path: /data, config: {size: 5}}]", "config.size must be a string"],
+      ["a configmap without content", "[{type: configmap, mount_path: /etc/a.conf}]", "content is required"],
+      ["a duplicate path", "[{type: emptyDir, mount_path: /a}, {type: emptyDir, mount_path: /a}]", "another volume is mounted at the same path"],
+      ["paths with the same derived name", "[{type: emptyDir, mount_path: /a/b}, {type: emptyDir, mount_path: /a-b}]", "derives the same volume name ('a-b') as '/a/b'"],
+    ])("rejects %s", async (_label, volumes, message) => {
+      const error = await parseTemplate({ yaml: withVolumes(volumes) }).catch((e: unknown) => e)
+      expect(error).toMatchObject({ code: "INVALID_TEMPLATE" })
+      expect((error as Error).message).toContain("App 'DB'")
+      expect((error as Error).message).toContain(message)
+    })
+
+    it("rejects a pvc on an app with more than one replica", async () => {
+      const pvc = "[{type: pvc, mount_path: /data, config: {size: 5Gi}}]"
+      await expect(parseTemplate({ yaml: withVolumes(pvc, "    replicas: 2") })).rejects.toMatchObject({
+        code: "INVALID_TEMPLATE",
+        message: "App 'DB': an app with a pvc volume can't have replicas > 1",
+      })
+    })
+  })
+
+  describe("YAML aliases", () => {
+    const app = (rest: string) => `name: t\napps:\n  - name: Web\n    slug: web\n${rest}`
+
+    it("allows a few, for settings that apps share", async () => {
+      const result = await parseTemplate({
+        yaml: app("    env: &shared {LOG_LEVEL: info, SINCE: 2024-01-01}\n  - name: Worker\n    slug: worker\n    env: *shared\n"),
+      })
+      expect(result.apps[1]!.env).toEqual(result.apps[0]!.env!)
+    })
+
+    it("limits them, so a small template can't expand into a huge response", async () => {
+      const volumes = Array.from({ length: 21 }, (_, i) => `      - {type: configmap, mount_path: /etc/${i}.conf, config: *c}\n`)
+      const yaml = app(`    volumes:\n      - {type: configmap, mount_path: /etc/x.conf, config: &c {content: x}}\n${volumes.join("")}`)
+      await expect(parseTemplate({ yaml })).rejects.toMatchObject({
+        code: "INVALID_TEMPLATE",
+        message: "Template uses more than 20 YAML aliases (*name)",
+      })
+    })
+
+    it("rejects nested env values and secret descriptions, which aliases could multiply", async () => {
+      for (const rest of ["    env: {A: [1, 2]}\n", "    env: {A: {b: c}}\n", "    secrets: [{name: A, description: [x]}]\n"]) {
+        await expect(parseTemplate({ yaml: app(rest) })).rejects.toMatchObject({ code: "INVALID_TEMPLATE" })
+      }
+    })
+  })
 })
