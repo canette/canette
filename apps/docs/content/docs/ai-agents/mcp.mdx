@@ -107,7 +107,7 @@ An access token is tied to the browser session you authorized it from. Signing o
 No MCP tool accepts or returns a secret value, because anything a tool receives ends up in the AI client's conversation and logs. Agents can see which secret names exist (`list_env_vars`), and have three ways to set one:
 
 - **`generate_secret`** stores a new random value, for a password that only has to be random. It fails if the name is already set, so an agent can't overwrite the password of a database that is in use.
-- **`compose_secret`** builds a value from secrets of other apps in the same project, such as a web app's `DATABASE_URL` from the database's password. It replaces an existing value only when the agent passes `replace: true`. See [Build a secret from another app's secret](/docs/configuration/secrets#build-a-secret-from-another-apps-secret) for the syntax.
+- **`compose_secret`** builds a value from secrets of other apps in the same project, such as a web app's `DATABASE_URL` from the database's password. It must reference at least one secret, and is refused when canette recognizes a password or token typed as plain text. It replaces an existing value only when the agent passes `replace: true`. See [Build a secret from another app's secret](/docs/configuration/secrets#build-a-secret-from-another-apps-secret) for the syntax.
 - **`request_secret`** asks you for values only you have, such as an API key.
 
 With the first two, an agent can set up a database and a web app that share a password without you typing it.

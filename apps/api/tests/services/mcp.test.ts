@@ -387,6 +387,16 @@ describe("services/mcp runtime diagnostics", () => {
       const refused = await compose({})
       expect(JSON.parse(text(refused))).toMatchObject({ code: "CONFLICT", error: expect.stringContaining("replace: true") })
 
+      // No reference at all, and a password typed next to one.
+      for (const [value_from, code] of [
+        ["pg://app:hunter2@pg", "INVALID_REFERENCE"],
+        ["pg://app:hunter2@pg?x={{apps.pg.secrets.PW}}", "LITERAL_CREDENTIAL"],
+      ]) {
+        const literal = await compose({ replace: true, value_from })
+        expect(JSON.parse(text(literal)).code).toBe(code)
+        expect(text(literal)).not.toContain("hunter2")
+      }
+
       const composed = await compose({ replace: true })
       expect(composed.isError).toBeUndefined()
       expect(text(composed)).not.toContain(password)

@@ -4,6 +4,7 @@ import { getProjectByRef } from "../../projects"
 import { getAppById } from "../../apps"
 import { listEnvVars, upsertEnvVar, deleteEnvVar, MAX_ENV_VALUE_BYTES } from "../../env-vars"
 import { composeSecret, generateSecret, listSecrets, validateSecretKey } from "../../secrets"
+import { hasLiteralCredential, parseSecretRefs } from "../../secret-refs"
 import { arg, argBool } from "../args"
 import { REDEPLOY_NOTE } from "../notes"
 import { appUiUrl, defineTool, err, notFound, ok, type ToolResult } from "../tool"
@@ -100,7 +101,7 @@ export const envTools = [
         value_from: {
           type: "string",
           description:
-            "Text with references: {{apps.<slug>.secrets.<KEY>}} is another app's secret, {{apps.<slug>.slug}} its slug, which is also its hostname inside the project. Add | urlencode to a secret used inside a URL. At least one secret reference is required. Never write a password in the text itself.",
+            "Text with references: {{apps.<slug>.secrets.<KEY>}} is another app's secret, {{apps.<slug>.slug}} its slug, which is also its hostname inside the project. Add | urlencode to a secret used inside a URL. At least one secret reference is required. Never write a password, token or key in the text itself: that is refused where canette recognizes it. Use request_secret for a value only the user has.",
         },
         replace: {
           type: "boolean",
@@ -116,6 +117,14 @@ export const envTools = [
       if (!appId) return err("app_id is required")
       if (!key) return err("key is required")
       if (!valueFrom) return err("value_from is required")
+      // Only checked here, not in composeSecret: the point is to keep
+      // credentials out of the agent's conversation.
+      if (hasLiteralCredential(parseSecretRefs(valueFrom))) {
+        return err(
+          "value_from contains a password, token or key as plain text. Reference it as {{apps.<slug>.secrets.<KEY>}} instead: create it with generate_secret if it only has to be random, or ask the user for it with request_secret",
+          "LITERAL_CREDENTIAL"
+        )
+      }
       const replace = argBool(args, "replace") ?? false
       const app = await getAppById(db, appId, userId)
       if (!app) return notFound("App not found or access denied")

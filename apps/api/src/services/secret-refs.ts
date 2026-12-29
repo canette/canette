@@ -59,3 +59,19 @@ export function renderSecretRefs(parts: SecretRefPart[], resolve: (ref: SecretRe
     })
     .join("")
 }
+
+// Whether the text itself contains a password, token or key where a secret
+// reference belongs: in a URL (scheme://user:password@host) or after a name such
+// as password= or "apiKey":. It is a guard against mistakes and can't recognize
+// every credential, since the literal text is free-form.
+export function hasLiteralCredential(parts: SecretRefPart[]): boolean {
+  // NUL stands for a secret, which makes a value fine; a slug is just text.
+  const text = parts
+    .map((p) => (typeof p === "string" ? p.replaceAll("\0", "") : p.secret === null ? p.app : "\0"))
+    .join("")
+  const values = [
+    ...text.matchAll(/:\/\/[^\s/?#@:]*:([^\s/?#@]+)@/g),
+    ...text.matchAll(/(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)["']?\s*[=:]\s*["']?([^\s&;,"'}]+)/gi),
+  ]
+  return values.some((m) => !/^\0+$/.test(m[1]!))
+}
