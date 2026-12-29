@@ -3,7 +3,9 @@
 import { useState, useEffect } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { ClipboardPaste } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardHeader, CardDescription } from "@/components/ui/card"
@@ -13,11 +15,24 @@ import type { AppFormValue } from "@/components/app-form-fields"
 import { SourceChooser } from "@/components/source-chooser"
 import * as api from "@/lib/api"
 import { resolveTemplateVars, buildSlugMap } from "@/lib/template"
-import type { AppTemplate, GitCredential, Project } from "@canette/types"
+import { VOLUME_TYPE_LABELS } from "@/lib/volumes"
+import type { AppTemplate, GitCredential, Project, TemplateVolume } from "@canette/types"
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
 type CreationStatus = "pending" | "creating" | "done" | "error"
+
+// What already exists for an app, so that retrying after a failure continues
+// at the step that failed instead of creating the app again.
+type Progress = {
+  appId: string | null
+  /** Volumes created so far, always the first ones in the list. */
+  volumesCreated: number
+  /** Env keys written so far, and whether each was written as a secret. */
+  savedEnv: Record<string, boolean>
+}
+
+const NO_PROGRESS: Progress = { appId: null, volumesCreated: 0, savedEnv: {} }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -45,6 +60,53 @@ function formValueFromTemplate(app: AppTemplate["apps"][number]): AppFormValue {
   }
 }
 
+function VolumeFields({
+  volumes,
+  createdCount,
+  onSizeChange,
+}: {
+  volumes: TemplateVolume[]
+  createdCount: number
+  onSizeChange: (index: number, size: string) => void
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Label>Volumes</Label>
+      {volumes.map((vol, vi) => (
+        <div key={vol.mountPath} className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-xs flex-1 min-w-0 truncate">{vol.mountPath}</span>
+            <Badge variant="outline" className="text-xs py-0 shrink-0">{VOLUME_TYPE_LABELS[vol.type]}</Badge>
+            {vol.type !== "configmap" && (
+              <Input
+                value={vol.config.size ?? ""}
+                onChange={(e) => onSizeChange(vi, e.target.value)}
+                placeholder={vol.type === "pvc" ? "5Gi" : "No limit"}
+                aria-label={`Size of ${vol.mountPath}`}
+                disabled={vi < createdCount}
+                className="h-8 w-28 shrink-0 font-mono text-xs"
+              />
+            )}
+          </div>
+          {vol.type === "configmap" && (
+            <Textarea
+              value={vol.config.content ?? ""}
+              readOnly
+              aria-label={`Content of ${vol.mountPath}`}
+              className="font-mono text-xs min-h-[80px]"
+            />
+          )}
+        </div>
+      ))}
+      {volumes.some((v) => v.type === "pvc") && (
+        <p className="text-xs text-muted-foreground">
+          The size of a persistent volume can&apos;t be changed after it is created.
+        </p>
+      )}
+    </div>
+  )
+}
+
 // ── Main Component ────────────────────────────────────────────────────────────
 
 export default function FromTemplatePage() {
@@ -59,6 +121,7 @@ export default function FromTemplatePage() {
   const [template, setTemplate] = useState<AppTemplate | null>(null)
   const [originalSlugs, setOriginalSlugs] = useState<string[]>([])
   const [appForms, setAppForms] = useState<AppFormValue[]>([])
+  const [appVolumes, setAppVolumes] = useState<TemplateVolume[][]>([])
 
   // Load form state
   const [yamlText, setYamlText] = useState("")
@@ -69,6 +132,7 @@ export default function FromTemplatePage() {
   const [creationStatuses, setCreationStatuses] = useState<CreationStatus[]>([])
   const [creationErrors, setCreationErrors] = useState<string[]>([])
   const [creating, setCreating] = useState(false)
+  const [progress, setProgress] = useState<Progress[]>([])
 
   useEffect(() => {
     api.projects.get(projectSlug).then(setProject).catch(() => {})
@@ -79,6 +143,14 @@ export default function FromTemplatePage() {
 
   function updateApp(index: number, patch: Partial<AppFormValue>) {
     setAppForms((prev) => prev.map((f, i) => (i === index ? { ...f, ...patch } : f)))
+  }
+
+  function updateVolumeSize(index: number, volumeIndex: number, size: string) {
+    setAppVolumes((prev) =>
+      prev.map((vols, i) =>
+        i !== index ? vols : vols.map((v, vi) => (vi === volumeIndex ? { ...v, config: { ...v.config, size } } : v)),
+      ),
+    )
   }
 
   function currentSlugMap(): Record<string, string> {
@@ -111,6 +183,8 @@ export default function FromTemplatePage() {
       setTemplate(parsed)
       setOriginalSlugs(parsed.apps.map((a) => a.slug))
       setAppForms(parsed.apps.map(formValueFromTemplate))
+      setAppVolumes(parsed.apps.map((a) => a.volumes ?? []))
+      setProgress(parsed.apps.map(() => NO_PROGRESS))
       setCreationStatuses(parsed.apps.map(() => "pending"))
       setCreationErrors(parsed.apps.map(() => ""))
       setLoaded(true)
@@ -132,6 +206,7 @@ export default function FromTemplatePage() {
   // ── Validation ────────────────────────────────────────────────────────────────
 
   function allAppsValid(): boolean {
+    if (appVolumes.some((vols) => vols.some((v) => v.type === "pvc" && !v.config.size?.trim()))) return false
     return appForms.every((form) => {
       if (!form.name.trim()) return false
       if (form.slugState !== "available") return false
@@ -159,7 +234,17 @@ export default function FromTemplatePage() {
 
     for (let i = 0; i < appForms.length; i++) {
       const form = appForms[i]
+      if (creationStatuses[i] === "done") continue
+
+      let current = progress[i] ?? NO_PROGRESS
+      const record = (patch: Partial<Progress>) => {
+        const next = { ...current, ...patch }
+        current = next
+        setProgress((prev) => prev.map((p, idx) => (idx === i ? next : p)))
+      }
+
       setCreationStatuses((prev) => prev.map((s, idx) => (idx === i ? "creating" : s)))
+      setCreationErrors((prev) => prev.map((s, idx) => (idx === i ? "" : s)))
 
       try {
         const port = parseInt(form.port, 10)
@@ -190,15 +275,36 @@ export default function FromTemplatePage() {
                 canetteConfig: form.canetteConfig.trim() || undefined,
               }
 
-        const created = await api.apps.create(project.id, appBody)
+        const appId = current.appId ?? (await api.apps.create(project.id, appBody)).id
+        record({ appId })
 
-        for (const { key, value, isSecret } of form.envRows) {
-          if (!key.trim()) continue
+        // Before anything can deploy the app: a database that first starts
+        // without its volume loses its data on the next restart.
+        const volumes = appVolumes[i] ?? []
+        for (let vi = current.volumesCreated; vi < volumes.length; vi++) {
+          const { type, mountPath, config } = volumes[vi]
+          await api.volumes.create(appId, { type, mountPath, config })
+          record({ volumesCreated: vi + 1 })
+        }
+
+        const envRows = form.envRows.map((r) => ({ ...r, key: r.key.trim() })).filter((r) => r.key)
+
+        // Rows written by a failed attempt, and since removed or switched
+        // between variable and secret.
+        for (const [key, wasSecret] of Object.entries(current.savedEnv)) {
+          if (envRows.some((r) => r.key === key && r.isSecret === wasSecret)) continue
+          if (wasSecret) await api.env.deleteSecret(appId, key)
+          else await api.env.deleteVar(appId, key)
+          record({ savedEnv: Object.fromEntries(Object.entries(current.savedEnv).filter(([k]) => k !== key)) })
+        }
+
+        for (const { key, value, isSecret } of envRows) {
           if (isSecret) {
-            await api.env.putSecret(created.id, key.trim(), value)
+            await api.env.putSecret(appId, key, value)
           } else {
-            await api.env.putVar(created.id, key.trim(), resolveTemplateVars(value, slugMap))
+            await api.env.putVar(appId, key, resolveTemplateVars(value, slugMap))
           }
+          record({ savedEnv: { ...current.savedEnv, [key]: isSecret } })
         }
 
         setCreationStatuses((prev) => prev.map((s, idx) => (idx === i ? "done" : s)))
@@ -275,6 +381,8 @@ export default function FromTemplatePage() {
 
   const slugMap = currentSlugMap()
   const allDone = creationStatuses.every((s) => s === "done")
+  const anyCreated = progress.some((p) => p.appId !== null)
+  const remaining = creationStatuses.filter((s) => s !== "done").length
 
   return (
     <div>
@@ -326,6 +434,14 @@ export default function FromTemplatePage() {
                     teamId={project.teamId}
                     slugMap={slugMap}
                     autoFocus={i === 0}
+                    created={progress[i]?.appId != null}
+                  />
+                )}
+                {(appVolumes[i]?.length ?? 0) > 0 && (
+                  <VolumeFields
+                    volumes={appVolumes[i]}
+                    createdCount={progress[i]?.volumesCreated ?? 0}
+                    onSizeChange={(vi, size) => updateVolumeSize(i, vi, size)}
                   />
                 )}
                 {creationErrors[i] && <FormError message={creationErrors[i]} />}
@@ -337,13 +453,15 @@ export default function FromTemplatePage() {
         {!allDone && (
           <Card>
             <CardContent className="flex justify-end gap-3 py-4">
-              <Button variant="ghost" onClick={() => setLoaded(false)} disabled={creating}>
+              <Button variant="ghost" onClick={() => setLoaded(false)} disabled={creating || anyCreated}>
                 Back
               </Button>
               <Button onClick={handleCreate} disabled={creating || !allAppsValid()}>
                 {creating
                   ? "Creating…"
-                  : `Create ${appForms.length} app${appForms.length !== 1 ? "s" : ""}`}
+                  : anyCreated
+                    ? "Retry"
+                    : `Create ${remaining} app${remaining !== 1 ? "s" : ""}`}
               </Button>
             </CardContent>
           </Card>

@@ -8,7 +8,7 @@ Ready-to-use [`canette-template.yaml`](https://canette.dev/docs/configuration/te
 | [`valkey.yaml`](./valkey.yaml) | Private Valkey 8 (Redis-compatible) in hardened mode, with a password |
 | [`web-app-postgres.yaml`](./web-app-postgres.yaml) | A web app built from Git plus a hardened PostgreSQL, wired together with a `DATABASE_URL` secret |
 
-Templates can't declare volumes. Each database template says in its header which persistent volume to add on the app's settings page before the first deploy. Without it the data is lost on every restart.
+Each database template declares its persistent volume, which the wizard creates together with the app. Review the size there: it can't be changed later.
 
 See [Databases](https://canette.dev/docs/configuration/templates#databases) in the docs for the details, and for backup and restore.
 

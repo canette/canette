@@ -4,16 +4,15 @@
 # BSD-licensed, Linux Foundation fork of Redis 7.2: apps connect with the
 # same Redis client libraries and redis:// URLs.
 #
-# Before the first deploy, add a Persistent Volume to the app on its settings
-# page: mount path /data, size e.g. 1Gi. Valkey writes its snapshots there.
-# Without it Valkey still works, but starts empty after every restart, which
-# is fine for a pure cache.
+# Valkey writes its snapshots to a 1 GiB persistent volume. For a pure cache
+# you can remove the volumes section: Valkey then starts empty after every
+# restart.
 #
 # Other apps in the project connect with a REDIS_URL secret of the form
 #   redis://:<VALKEY_PASSWORD>@<cache slug>:6379
 # See https://canette.dev/docs/configuration/templates#databases
 name: "Valkey (hardened)"
-description: "Private Valkey 8 (Redis-compatible) in hardened mode. Add a persistent volume at /data before the first deploy if the data must survive restarts."
+description: "Private Valkey 8 (Redis-compatible) in hardened mode, with a persistent volume."
 
 apps:
   - name: Valkey
@@ -37,6 +36,11 @@ apps:
       limits:
         cpu: 250m
         memory: 256Mi
+    volumes:
+      - type: pvc
+        mount_path: /data
+        config:
+          size: 1Gi
     # Ready once port 6379 accepts connections, so a Valkey that hangs
     # at startup isn't reported live.
     healthcheck:

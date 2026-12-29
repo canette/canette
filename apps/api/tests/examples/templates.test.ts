@@ -39,6 +39,13 @@ describe("examples/templates", () => {
         }
       })
 
+      it("gives every database a persistent volume at /data", async () => {
+        const template = await parseTemplate({ yaml })
+        for (const app of template.apps.filter((a) => a.sourceType === "image")) {
+          expect(app.volumes).toContainEqual(expect.objectContaining({ type: "pvc", mountPath: "/data" }))
+        }
+      })
+
       it("runs every app in hardened mode", async () => {
         const template = await parseTemplate({ yaml })
         for (const app of template.apps) {

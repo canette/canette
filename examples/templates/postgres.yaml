@@ -2,17 +2,14 @@
 #
 # Private PostgreSQL 16 in hardened mode.
 #
-# Before the first deploy, add a Persistent Volume to the app on its settings
-# page: mount path /data, size e.g. 5Gi. Without it the data is lost on every
-# restart. Directory mounts under /var are rejected, so the data lives at
-# /data/pgdata (PGDATA must be a subdirectory of the volume, because
-# PostgreSQL insists on owning its data directory).
+# The data lives on a 5 GiB persistent volume. Pick the size in the wizard: it
+# can't be changed later.
 #
 # Other apps in the project connect with a DATABASE_URL secret of the form
 #   postgres://app:<POSTGRES_PASSWORD>@<db slug>:5432/app
 # See https://canette.dev/docs/configuration/templates#databases
 name: "PostgreSQL (hardened)"
-description: "Private PostgreSQL 16 in hardened mode. Add a persistent volume at /data before the first deploy."
+description: "Private PostgreSQL 16 in hardened mode, with a persistent volume."
 
 apps:
   - name: PostgreSQL
@@ -36,6 +33,13 @@ apps:
       limits:
         cpu: 500m
         memory: 1Gi
+    volumes:
+      # Not under /var, where directory mounts are rejected. PGDATA is a
+      # subdirectory because PostgreSQL must own its data directory.
+      - type: pvc
+        mount_path: /data
+        config:
+          size: 5Gi
     # Ready once port 5432 accepts connections, so a database that hangs
     # at startup isn't reported live.
     healthcheck:

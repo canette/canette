@@ -143,7 +143,7 @@ Only the live deployment is stopped. If the latest deploy failed after creating 
 
 ### Templates
 
-`parse_template` runs a [`canette-template.yaml`](/docs/configuration/templates) through the same parser as **New app → From template** in the UI, so the agent gets the same validation errors and the same handling of extra fields, which end up in each app's canette.yaml config. It writes nothing. To set the apps up, the agent creates each one with `create_app`, sets its plain variables with `set_env_var`, and calls `request_secret` for the secrets the template lists, so you enter their values yourself. Templates don't include volumes; the agent adds them with `create_volume`.
+`parse_template` runs a [`canette-template.yaml`](/docs/configuration/templates) through the same parser as **New app → From template** in the UI, so the agent gets the same validation errors and the same handling of extra fields, which end up in each app's canette.yaml config. It writes nothing. To set the apps up, the agent creates each one with `create_app`, sets its plain variables with `set_env_var`, and calls `request_secret` for the secrets the template lists, so you enter their values yourself. It adds the volumes the template declares with `create_volume`, before the first deploy.
 
 ### Rebuild or redeploy
 

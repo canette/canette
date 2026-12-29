@@ -25,6 +25,7 @@ import { HostnameManager } from "@/components/hostname-manager"
 import { PasswordGateManager } from "@/components/password-gate-manager"
 import { cn } from "@/lib/utils"
 import * as api from "@/lib/api"
+import { VOLUME_TYPE_LABELS } from "@/lib/volumes"
 import type { AppSecret, AppVolume, EnvVar, GitCredential, VolumeType, WebhookConfig } from "@canette/types"
 
 // ── section wrapper ───────────────────────────────────────────────────────────
@@ -271,12 +272,6 @@ function EnvSection({ appId }: { appId: string }) {
 }
 
 // ── volume section ───────────────────────────────────────────────────────────
-
-const VOLUME_TYPE_LABELS: Record<VolumeType, string> = {
-  pvc: "Persistent Volume",
-  emptyDir: "Ephemeral (emptyDir)",
-  configmap: "Config File",
-}
 
 function VolumeSection({ appId }: { appId: string }) {
   const [volumes, setVolumes] = useState<AppVolume[]>([])
