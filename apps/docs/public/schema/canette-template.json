@@ -20,7 +20,7 @@
           "slug": {
             "type": "string",
             "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
-            "description": "Suggested app slug, unique within the template: lowercase letters, digits and hyphens, 1-63 characters, starting and ending with a letter or digit. Other apps can reference it as {{apps.\u003cslug\u003e.slug}} in env values."
+            "description": "Suggested app slug, unique within the template: lowercase letters, digits and hyphens, 1-63 characters, starting and ending with a letter or digit. Other apps can reference it as {{apps.\u003cslug\u003e.slug}} in env values and in a secret's value_from."
           },
           "source_type": {
             "type": "string",
@@ -124,6 +124,13 @@
                     "description": {
                       "type": "string",
                       "description": "Shown in the wizard next to the value field."
+                    },
+                    "value_from": {
+                      "type": "string",
+                      "description": "Builds the value from secrets of apps in this template, so a password is entered once. {{apps.\u003cslug\u003e.secrets.\u003cKEY\u003e}} is a secret listed on that app, {{apps.\u003cslug\u003e.slug}} its slug, which is also its hostname. Add | urlencode to a secret used inside a URL. At least one secret reference is required, and the referenced secret can't use value_from itself.",
+                      "examples": [
+                        "postgres://app:{{apps.db.secrets.POSTGRES_PASSWORD | urlencode}}@{{apps.db.slug}}:5432/app"
+                      ]
                     }
                   },
                   "additionalProperties": true,
@@ -133,10 +140,10 @@
                   ]
                 }
               ],
-              "description": "A secret name, or an object with a name and a description that guides whoever fills in the value."
+              "description": "A secret name, or an object with a name and optionally a description, or a value_from that builds the value from other secrets."
             },
             "type": "array",
-            "description": "Secrets the app needs. The wizard asks for their values, which are never stored in the template."
+            "description": "Secrets the app needs. The wizard asks for their values, which are never stored in the template, or builds them from other secrets with value_from."
           },
           "volumes": {
             "items": {

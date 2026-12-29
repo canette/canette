@@ -57,7 +57,10 @@ apps:
     secrets:
       - SECRET_NAME
       - name: ANNOTATED_SECRET
-        description: "A 32-character random string — run: openssl rand -hex 16"
+        description: "A random string: click Generate"
+      # Built from another app's secret, so nobody has to enter it (see below)
+      - name: DATABASE_URL
+        value_from: "postgres://app:{{apps.db.secrets.POSTGRES_PASSWORD | urlencode}}@{{apps.db.slug}}:5432/app"
 
     # Volumes, created with the app before its first deploy
     volumes:
@@ -86,6 +89,20 @@ env:
 
 The wizard shows a live preview of the resolved value as you type. At creation time, all references are substituted with the slugs the user confirmed in the wizard.
 
+### Shared secrets
+
+A secret can be built from the secrets of other apps in the template with `value_from`, so a password is entered once:
+
+```yaml
+secrets:
+  - name: DATABASE_URL
+    value_from: "postgres://app:{{apps.db.secrets.POSTGRES_PASSWORD | urlencode}}@{{apps.db.slug}}:5432/app"
+```
+
+The wizard shows such a secret as a preview with the password hidden, and fills it in when it creates the apps. **Enter manually** turns it into a normal field. The syntax is the same as [outside templates](/docs/configuration/secrets#build-a-secret-from-another-apps-secret), and a template adds two rules: the referenced app must be in the template and list that secret, and that secret can't use `value_from` itself.
+
+The order of the apps in the file doesn't matter. A secret can't be referenced in `env`, because `env` values are stored in plaintext.
+
 ## Field notes
 
 - **`name`** and **`slug`** are the only required fields per app.
@@ -94,7 +111,7 @@ The wizard shows a live preview of the resolved value as you type. At creation t
 - **`schedule`** is required when `deployment_type: cronjob` and ignored otherwise. It's a standard 5-field cron expression (e.g. `0 2 * * *`) or a predefined schedule (`@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`, `@midnight`).
 - **`PORT` is a reserved env var.** canette sets it automatically on the container from the app's `port` (for `web`/`private` apps) — it cannot be set via `env` or `secrets` in a template, and the API rejects it the same way it does outside of templates.
 - **Env vars** are shown in the wizard as editable key-value pairs. Values containing `{{apps.X.slug}}` show a resolved preview.
-- **Secrets** listed under `secrets` appear as required password fields in the wizard. Values are encrypted at rest and are never returned by the API. Each entry can be a plain string or an object with `name` and an optional `description` shown as hint text in the wizard.
+- **Secrets** listed under `secrets` appear as required password fields in the wizard. Values are encrypted at rest and are never returned by the API. **Generate** fills in a random value. Each entry can be a plain string or an object with `name` and an optional `description` shown as hint text in the wizard, or a [`value_from`](#shared-secrets).
 - Any field not recognised as an app-row field (`source_type`, `deployment_type`, `git_url`, etc.) is passed through as `canette.yaml` content and stored as the app's advanced configuration. Unknown fields are silently ignored for forward compatibility.
 - **`security`** works per app like any other `canette.yaml` field, e.g. `security: {hardened: true}` to run that app in [hardened mode](/docs/security/hardened-mode).
 - **`volumes`** are created together with the app, before its first deploy. Each entry has a `type`, a `mount_path` and a `config`, and follows the same rules as a [volume](/docs/configuration/volumes) added on the settings page. The volume is named after its mount path. You can change sizes in the wizard; a Persistent Volume's size can't be changed later. `volumes` only works in templates: `canette.yaml` has no such field.
@@ -207,9 +224,9 @@ apps:
       HOME: /tmp
     secrets:
       - name: DATABASE_URL
-        description: "postgres://app:<POSTGRES_PASSWORD>@<database slug>:5432/app, using the same password as the database"
+        value_from: "postgres://app:{{apps.db.secrets.POSTGRES_PASSWORD | urlencode}}@{{apps.db.slug}}:5432/app"
       - name: JWT_SECRET
-        description: "Generate with: openssl rand -hex 32"
+        description: "A random string: click Generate"
     resources:
       requests:
         cpu: 100m
@@ -238,7 +255,7 @@ apps:
       PGDATA: /data/pgdata
     secrets:
       - name: POSTGRES_PASSWORD
-        description: "Generate with: openssl rand -hex 24, and use the same value in DATABASE_URL"
+        description: "A random password: click Generate"
     volumes:
       - type: pvc
         mount_path: /data
@@ -267,7 +284,7 @@ apps:
       HOME: /tmp
     secrets:
       - name: DATABASE_URL
-        description: "Same value as the API's DATABASE_URL"
+        value_from: "postgres://app:{{apps.db.secrets.POSTGRES_PASSWORD | urlencode}}@{{apps.db.slug}}:5432/app"
       - name: BACKUP_BUCKET_KEY
         description: "Write access key for the off-site backup bucket"
     resources:
@@ -314,7 +331,7 @@ apps:
       PGDATA: /data/pgdata
     secrets:
       - name: POSTGRES_PASSWORD
-        description: "Generate with: openssl rand -hex 24 (hex needs no URL-escaping in DATABASE_URL)"
+        description: "A random password: click Generate"
     volumes:
       - type: pvc
         mount_path: /data
@@ -351,12 +368,12 @@ The volume goes at `/data`, not at the image's default data directory: directory
 The consuming app gets a `DATABASE_URL` **secret**, never a plaintext `env` value, because it contains the password:
 
 ```
-postgres://app:<POSTGRES_PASSWORD>@<database slug>:5432/app
+postgres://app:{{apps.db.secrets.POSTGRES_PASSWORD | urlencode}}@{{apps.db.slug}}:5432/app
 ```
 
-Templates can't share a secret between apps, so the wizard asks for the password twice: as `POSTGRES_PASSWORD` on the database and inside `DATABASE_URL` on the app. Use the same value in both. Generate it with `openssl rand -hex 24`: a hex password needs no URL-escaping. A password with characters such as `@`, `:` or `/` must be percent-encoded inside the URL.
+canette fills in the database's password and slug, so you never copy the password. In a template, set this as the secret's [`value_from`](#shared-secrets). For an app that already exists, add the secret under **Settings → Environment** and choose [**Build from other secrets**](/docs/configuration/secrets#build-a-secret-from-another-apps-secret). Replace `db` with your database's slug.
 
-For Valkey it's a `REDIS_URL` secret of the form `redis://:<VALKEY_PASSWORD>@<cache slug>:6379`.
+For Valkey it's a `REDIS_URL` secret: `redis://:{{apps.cache.secrets.VALKEY_PASSWORD | urlencode}}@{{apps.cache.slug}}:6379`.
 
 ### Startup order and readiness
 

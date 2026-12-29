@@ -2,6 +2,7 @@ import { load, dump } from "js-yaml"
 import { ServiceError } from "./errors"
 import { validateVolumeInput } from "./volumes"
 import { getReplicasFromCanetteConfig } from "./canette-config"
+import { parseSecretRefs } from "./secret-refs"
 import type { AppDeploymentType, AppTemplate, AppSourceType, TemplateApp, TemplateVolume, VolumeType } from "@canette/types"
 
 const MAX_TEMPLATE_SIZE = 50 * 1024
@@ -111,6 +112,13 @@ function parseTemplateApp(raw: Record<string, unknown>, index: number): Template
     if (typeof value === "object" && value !== null) {
       throw new ServiceError(`App '${name}': env value '${key}' must be a single value, not a list or map`, "INVALID_TEMPLATE", 400)
     }
+    if (/\{\{\s*apps\.[^.}]*\.secrets\b/.test(String(value))) {
+      throw new ServiceError(
+        `App '${name}': env value '${key}' references a secret, but env is stored in plaintext. List ${key} under secrets with value_from instead`,
+        "INVALID_TEMPLATE",
+        400,
+      )
+    }
   }
 
   const secrets = raw.secrets
@@ -129,6 +137,10 @@ function parseTemplateApp(raw: Record<string, unknown>, index: number): Template
       const description = typeof s === "string" ? undefined : (s as Record<string, unknown>).description
       if (typeof description === "object" && description !== null) {
         throw new ServiceError(`App '${name}': a secret's description must be text`, "INVALID_TEMPLATE", 400)
+      }
+      const valueFrom = typeof s === "string" ? undefined : ((s as Record<string, unknown>).value_from ?? undefined)
+      if (valueFrom !== undefined && typeof valueFrom !== "string") {
+        throw new ServiceError(`App '${name}': a secret's value_from must be text`, "INVALID_TEMPLATE", 400)
       }
     }
   }
@@ -165,12 +177,46 @@ function parseTemplateApp(raw: Record<string, unknown>, index: number): Template
     schedule: typeof raw.schedule === "string" ? raw.schedule : undefined,
     env: env as Record<string, string> | undefined,
     secrets: secrets
-      ? (secrets as Array<string | { name: string; description?: string }>).map((s) =>
-          typeof s === "string" ? { name: s } : { name: s.name, description: s.description },
+      ? (secrets as Array<string | { name: string; description?: string; value_from?: string | null }>).map((s) =>
+          typeof s === "string"
+            ? { name: s }
+            : { name: s.name, description: s.description, valueFrom: s.value_from ?? undefined },
         )
       : undefined,
     volumes,
     canetteConfig,
+  }
+}
+
+// Every value_from must be resolvable once the apps in the template exist, so
+// a mistake shows up here and not after they have been created.
+function checkValueFrom(apps: TemplateApp[]): void {
+  const bySlug = new Map(apps.map((a) => [a.slug, a]))
+  for (const app of apps) {
+    for (const secret of app.secrets ?? []) {
+      if (secret.valueFrom === undefined) continue
+      const fail = (message: string) =>
+        new ServiceError(`App '${app.name}', secret '${secret.name}': ${message}`, "INVALID_TEMPLATE", 400)
+
+      let refs: ReturnType<typeof parseSecretRefs>
+      try {
+        refs = parseSecretRefs(secret.valueFrom)
+      } catch (e) {
+        if (e instanceof ServiceError) throw fail(e.message)
+        throw e
+      }
+      for (const ref of refs) {
+        if (typeof ref === "string") continue
+        const source = bySlug.get(ref.app)
+        if (!source) throw fail(`there is no app with slug '${ref.app}' in this template`)
+        if (ref.secret === null) continue
+        const sourceSecret = source.secrets?.find((s) => s.name === ref.secret)
+        if (!sourceSecret) throw fail(`app '${ref.app}' has no secret named ${ref.secret} in this template`)
+        if (sourceSecret.valueFrom !== undefined) {
+          throw fail(`${ref.secret} on app '${ref.app}' uses value_from itself. Reference the original secret instead`)
+        }
+      }
+    }
   }
 }
 
@@ -222,6 +268,7 @@ export async function parseTemplate(input: { yaml: string }): Promise<AppTemplat
     }
     slugsSeen.add(app.slug)
   }
+  checkValueFrom(apps)
 
   return {
     name: root.name.trim(),

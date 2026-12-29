@@ -289,4 +289,36 @@ ${app}
       }
     })
   })
+
+  describe("value_from", () => {
+    const template = (web: string, dbSecrets = "[PW, {name: CHAINED, value_from: '{{apps.db.secrets.PW}}'}]") =>
+      `name: t\napps:\n  - name: Web\n    slug: web\n${web}\n  - name: DB\n    slug: db\n    secrets: ${dbSecrets}\n`
+    const withValueFrom = (expr: string) => template(`    secrets:\n      - name: URL\n        value_from: ${JSON.stringify(expr)}`)
+
+    it("returns the expression, also when it references a later app", async () => {
+      const expr = "pg://app:{{apps.db.secrets.PW | urlencode}}@{{apps.db.slug}}/app"
+      const result = await parseTemplate({ yaml: withValueFrom(expr) })
+      expect(result.apps[0]!.secrets).toEqual([{ name: "URL", description: undefined, valueFrom: expr }])
+      expect(result.apps[0]!.canetteConfig).toBeUndefined()
+    })
+
+    it.each([
+      ["an unknown app", "{{apps.nope.secrets.PW}}", "no app with slug 'nope'"],
+      ["an unknown app's slug", "{{apps.db.secrets.PW}}@{{apps.nope.slug}}", "no app with slug 'nope'"],
+      ["a secret the app doesn't list", "{{apps.db.secrets.NOPE}}", "app 'db' has no secret named NOPE"],
+      ["a chain", "{{apps.db.secrets.CHAINED}}", "uses value_from itself"],
+      ["no secret reference", "pg://{{apps.db.slug}}", "must reference at least one secret"],
+      ["a syntax error", "{{apps.db.secrets.PW | base64}}", "is not valid"],
+    ])("rejects %s", async (_label, expr, message) => {
+      const error = await parseTemplate({ yaml: withValueFrom(expr) }).catch((e: unknown) => e)
+      expect(error).toMatchObject({ code: "INVALID_TEMPLATE" })
+      expect((error as Error).message).toContain("App 'Web', secret 'URL'")
+      expect((error as Error).message).toContain(message)
+    })
+
+    it("rejects a value_from that isn't text, and a secret reference in env", async () => {
+      await expect(parseTemplate({ yaml: template("    secrets: [{name: URL, value_from: [x]}]") })).rejects.toThrow("value_from must be text")
+      await expect(parseTemplate({ yaml: template("    env: {URL: '{{ apps.db.secrets.PW }}'}") })).rejects.toThrow("with value_from instead")
+    })
+  })
 })

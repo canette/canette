@@ -25,6 +25,7 @@ import { HostnameManager } from "@/components/hostname-manager"
 import { PasswordGateManager } from "@/components/password-gate-manager"
 import { cn } from "@/lib/utils"
 import * as api from "@/lib/api"
+import { VALUE_FROM_EXAMPLE } from "@/lib/template"
 import { VOLUME_TYPE_LABELS } from "@/lib/volumes"
 import type { AppSecret, AppVolume, EnvVar, GitCredential, VolumeType, WebhookConfig } from "@canette/types"
 
@@ -86,24 +87,65 @@ function multilinePreview(value: string): string {
   return flat.length > 50 ? `${flat.slice(0, 50)}…` : flat
 }
 
-function EnvRow({ label, value, isSecret, onSave, onDelete }: {
+// Text that builds a secret from other secrets in the project, instead of a
+// value. The API resolves it, so it is plain text and not masked.
+function ValueFromInput({ value, onChange, className, onEnter }: {
+  value: string; onChange: (v: string) => void; className?: string; onEnter?: () => void
+}) {
+  return (
+    <Input
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={VALUE_FROM_EXAMPLE}
+      aria-label="Build from other secrets"
+      className={cn("flex-1 font-mono text-xs", className)}
+      autoFocus
+      onKeyDown={(e) => { if (e.key === "Enter") onEnter?.() }}
+    />
+  )
+}
+
+function ValueFromHint() {
+  return (
+    <p className="text-xs text-muted-foreground">
+      Use <code className="font-mono">{"{{apps.<slug>.secrets.<KEY>}}"}</code> for a secret of an app in this project, with{" "}
+      <code className="font-mono">| urlencode</code> inside a URL, and <code className="font-mono">{"{{apps.<slug>.slug}}"}</code>{" "}
+      for its hostname. The value is copied now: if the other secret changes, build this one again.
+    </p>
+  )
+}
+
+function EnvRow({ label, value, isSecret, onSave, onCompose, onDelete }: {
   label: string; value: string; isSecret: boolean
-  onSave: (v: string) => Promise<void>; onDelete: () => Promise<void>
+  onSave: (v: string) => Promise<void>
+  /** Secrets only: saves a value built from other secrets. */
+  onCompose?: (valueFrom: string) => Promise<void>
+  onDelete: () => Promise<void>
 }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(value)
   const [saving, setSaving] = useState(false)
   const [multiline, setMultiline] = useState(false)
+  const [composing, setComposing] = useState(false)
+  const [error, setError] = useState("")
 
   function stopEditing() {
     setEditing(false)
     setMultiline(false)
+    setComposing(false)
+    setError("")
   }
 
   async function handleSave() {
     setSaving(true)
-    try { await onSave(draft); stopEditing() }
-    finally { setSaving(false) }
+    setError("")
+    try {
+      if (composing && onCompose) await onCompose(draft.trim())
+      else await onSave(draft)
+      stopEditing()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save")
+    } finally { setSaving(false) }
   }
   async function handleDelete() {
     setSaving(true)
@@ -111,46 +153,63 @@ function EnvRow({ label, value, isSecret, onSave, onDelete }: {
   }
 
   return (
-    <div className={cn("flex gap-3 px-6 py-1.5 group", editing && multiline ? "flex-col items-stretch" : "items-center")}>
-      <span className={cn("font-mono text-xs shrink-0 text-foreground/80", !(editing && multiline) && "w-48")}>{label}</span>
-      {editing ? (
-        <EnvValueField
-          value={draft}
-          onChange={setDraft}
-          isSecret={isSecret}
-          className="h-7"
-          onMultilineChange={setMultiline}
-          autoFocus
-        />
-      ) : isSecret ? (
-        <span className="flex-1 text-sm text-muted-foreground font-mono select-none">••••••••</span>
-      ) : (
-        <button type="button" className="flex-1 text-sm font-mono text-foreground/80 cursor-pointer hover:text-foreground text-left" onClick={() => { setDraft(value); setEditing(true) }}>
-          {!value ? (
-            <span className="text-muted-foreground italic">empty</span>
-          ) : value.includes("\n") ? (
+    <div className="flex flex-col">
+      <div className={cn("flex gap-3 px-6 py-1.5 group", editing && multiline ? "flex-col items-stretch" : "items-center")}>
+        <span className={cn("font-mono text-xs shrink-0 text-foreground/80", !(editing && multiline) && "w-48")}>{label}</span>
+        {editing && composing ? (
+          <ValueFromInput value={draft} onChange={setDraft} className="h-7" onEnter={handleSave} />
+        ) : editing ? (
+          <EnvValueField
+            value={draft}
+            onChange={setDraft}
+            isSecret={isSecret}
+            className="h-7"
+            canGenerate
+            onMultilineChange={setMultiline}
+            autoFocus
+          />
+        ) : isSecret ? (
+          <span className="flex-1 text-sm text-muted-foreground font-mono select-none">••••••••</span>
+        ) : (
+          <button type="button" className="flex-1 text-sm font-mono text-foreground/80 cursor-pointer hover:text-foreground text-left" onClick={() => { setDraft(value); setEditing(true) }}>
+            {!value ? (
+              <span className="text-muted-foreground italic">empty</span>
+            ) : value.includes("\n") ? (
+              <>
+                {multilinePreview(value)}{" "}
+                <span className="text-muted-foreground italic">· {value.split("\n").length} lines</span>
+              </>
+            ) : (
+              value
+            )}
+          </button>
+        )}
+        <div className={cn("flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity", editing && multiline && "self-end")}>
+          {editing ? (
             <>
-              {multilinePreview(value)}{" "}
-              <span className="text-muted-foreground italic">· {value.split("\n").length} lines</span>
+              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={handleSave} disabled={saving || (composing && !draft.trim())}>Save</Button>
+              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={stopEditing} disabled={saving}>Cancel</Button>
             </>
           ) : (
-            value
+            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => { setDraft(isSecret ? "" : value); setEditing(true) }}>
+              {isSecret ? "Update" : "Edit"}
+            </Button>
           )}
-        </button>
-      )}
-      <div className={cn("flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity", editing && multiline && "self-end")}>
-        {editing ? (
-          <>
-            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={handleSave} disabled={saving}>Save</Button>
-            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={stopEditing} disabled={saving}>Cancel</Button>
-          </>
-        ) : (
-          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => { setDraft(isSecret ? "" : value); setEditing(true) }}>
-            {isSecret ? "Update" : "Edit"}
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive" onClick={handleDelete} disabled={saving}>×</Button>
+          <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive" onClick={handleDelete} disabled={saving}>×</Button>
+        </div>
       </div>
+      {editing && (onCompose || error) && (
+        <div className="flex flex-col items-start gap-1 px-6 pb-2">
+          {onCompose && (
+            <Button type="button" size="sm" variant="link" className="h-auto p-0 text-xs"
+              onClick={() => { setDraft(""); setMultiline(false); setError(""); setComposing((c) => !c) }}>
+              {composing ? "Enter a value" : "Build from other secrets"}
+            </Button>
+          )}
+          {composing && <ValueFromHint />}
+          {error && <p className="text-xs text-destructive">{error}</p>}
+        </div>
+      )}
     </div>
   )
 }
@@ -165,6 +224,8 @@ function EnvSection({ appId }: { appId: string }) {
   const [addValue, setAddValue] = useState("")
   const [addIsSecret, setAddIsSecret] = useState(false)
   const [addMultiline, setAddMultiline] = useState(false)
+  const [addComposing, setAddComposing] = useState(false)
+  const composing = addIsSecret && addComposing
   const [addFieldKey, setAddFieldKey] = useState(0)
   const [adding, setAdding] = useState(false)
   const [addError, setAddError] = useState("")
@@ -184,9 +245,10 @@ function EnvSection({ appId }: { appId: string }) {
     setAddError("")
     setAdding(true)
     try {
-      if (addIsSecret) await api.env.putSecret(appId, addKey.trim(), addValue.trim())
+      if (composing) await api.env.composeSecret(appId, addKey.trim(), addValue.trim())
+      else if (addIsSecret) await api.env.putSecret(appId, addKey.trim(), addValue.trim())
       else await api.env.putVar(appId, addKey.trim(), addValue.trim())
-      setAddKey(""); setAddValue(""); setAddIsSecret(false); setAddMultiline(false)
+      setAddKey(""); setAddValue(""); setAddIsSecret(false); setAddMultiline(false); setAddComposing(false)
       setAddFieldKey((k) => k + 1) // remount EnvValueField so its internal multiline state resets
       await loadEnv()
     } catch (e: unknown) {
@@ -218,6 +280,7 @@ function EnvSection({ appId }: { appId: string }) {
                 {secrets.map((s) => (
                   <EnvRow key={s.id} label={s.key} value="" isSecret={true}
                     onSave={async (val) => { await api.env.putSecret(appId, s.key, val); await loadEnv() }}
+                    onCompose={async (expr) => { await api.env.composeSecret(appId, s.key, expr); await loadEnv() }}
                     onDelete={async () => { await api.env.deleteSecret(appId, s.key); await loadEnv() }} />
                 ))}
               </div>
@@ -235,16 +298,21 @@ function EnvSection({ appId }: { appId: string }) {
                     onClick={() => setAddIsSecret((v) => !v)}>Secret</Button>
                 )}
               </div>
-              <EnvValueField
-                key={addFieldKey}
-                value={addValue}
-                onChange={setAddValue}
-                isSecret={addIsSecret}
-                placeholder="value"
-                className="h-8"
-                onEnter={handleAdd}
-                onMultilineChange={setAddMultiline}
-              />
+              {composing ? (
+                <ValueFromInput value={addValue} onChange={setAddValue} className="h-8" onEnter={handleAdd} />
+              ) : (
+                <EnvValueField
+                  key={addFieldKey}
+                  value={addValue}
+                  onChange={setAddValue}
+                  isSecret={addIsSecret}
+                  placeholder="value"
+                  className="h-8"
+                  canGenerate
+                  onEnter={handleAdd}
+                  onMultilineChange={setAddMultiline}
+                />
+              )}
               {!addMultiline && (
                 <>
                   <Button type="button" size="sm" variant={addIsSecret ? "secondary" : "outline"}
@@ -263,6 +331,13 @@ function EnvSection({ appId }: { appId: string }) {
                 {adding ? "Adding…" : "Add"}
               </Button>
             )}
+            {addIsSecret && (
+              <Button type="button" size="sm" variant="link" className="h-auto w-fit p-0 text-xs"
+                onClick={() => { setAddValue(""); setAddMultiline(false); setAddError(""); setAddComposing((c) => !c) }}>
+                {composing ? "Enter a value" : "Build from other secrets"}
+              </Button>
+            )}
+            {composing && <ValueFromHint />}
             {addError && <p className="text-xs text-destructive">{addError}</p>}
           </div>
         </>

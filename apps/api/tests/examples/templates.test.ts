@@ -46,6 +46,13 @@ describe("examples/templates", () => {
         }
       })
 
+      it("builds connection strings from the database's secret", async () => {
+        const template = await parseTemplate({ yaml })
+        for (const secret of template.apps.flatMap((a) => a.secrets ?? [])) {
+          if (secret.name === "DATABASE_URL") expect(secret.valueFrom).toBeDefined()
+        }
+      })
+
       it("runs every app in hardened mode", async () => {
         const template = await parseTemplate({ yaml })
         for (const app of template.apps) {

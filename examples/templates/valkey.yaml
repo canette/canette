@@ -8,8 +8,9 @@
 # you can remove the volumes section: Valkey then starts empty after every
 # restart.
 #
-# Other apps in the project connect with a REDIS_URL secret of the form
-#   redis://:<VALKEY_PASSWORD>@<cache slug>:6379
+# Other apps in the project connect with a REDIS_URL secret, built from the
+# password under Settings > Environment > Build from other secrets:
+#   redis://:{{apps.cache.secrets.VALKEY_PASSWORD | urlencode}}@{{apps.cache.slug}}:6379
 # See https://canette.dev/docs/configuration/templates#databases
 name: "Valkey (hardened)"
 description: "Private Valkey 8 (Redis-compatible) in hardened mode, with a persistent volume."
@@ -24,7 +25,7 @@ apps:
     port: 6379
     secrets:
       - name: VALKEY_PASSWORD
-        description: "Generate with: openssl rand -hex 24 (hex needs no URL-escaping in REDIS_URL)"
+        description: "A random password: click Generate"
     runtime:
       # Secrets reach the container as environment variables, so a shell
       # passes the password to valkey-server.

@@ -271,6 +271,12 @@ export const env = {
       method: "PUT",
       body: JSON.stringify({ value, replaceEnvVar: opts.replaceEnvVar }),
     }),
+  // Builds the value from other secrets in the project, on the server.
+  composeSecret: (appId: string, key: string, valueFrom: string) =>
+    request<AppSecret>(`/apps/${appId}/secrets/${encodeURIComponent(key)}`, {
+      method: "PUT",
+      body: JSON.stringify({ valueFrom }),
+    }),
   deleteSecret: (appId: string, key: string) =>
     request<void>(`/apps/${appId}/secrets/${encodeURIComponent(key)}`, { method: "DELETE" }),
 }

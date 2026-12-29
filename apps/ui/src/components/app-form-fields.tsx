@@ -35,7 +35,8 @@ export type AppFormValue = {
   imageTag: string
   port: string
   gitCredentialId: string
-  envRows: Array<{ key: string; value: string; isSecret: boolean; description?: string }>
+  // valueFrom (templates only) makes the row a secret built from other secrets.
+  envRows: Array<{ key: string; value: string; isSecret: boolean; description?: string; valueFrom?: string }>
   canetteConfig: string
 }
 
@@ -147,6 +148,11 @@ type AppFormFieldsProps = {
   // Template-only: the app already exists, so only its env can still change
   // (the wizard writes env after creating the app, and may have to retry it).
   created?: boolean
+  // Template-only: everything about the app has been written, env included.
+  done?: boolean
+  // Template-only: how to show a row with valueFrom, and what keeps it from
+  // being built, if anything.
+  describeValueFrom?: (valueFrom: string) => { preview: string; problem: string | null }
 }
 
 // ── Component ────────────────────────────────────────────────────────────────
@@ -164,6 +170,8 @@ export function AppFormFields({
   autoFocus = false,
   hideSourceToggle = false,
   created = false,
+  done = false,
+  describeValueFrom,
 }: AppFormFieldsProps) {
   const domain = useDomain()
   const slugEdited = useRef(false)
@@ -454,6 +462,7 @@ export function AppFormFields({
           )}
         </CollapsibleTrigger>
         <CollapsibleContent className="pt-3 flex flex-col gap-2">
+          <fieldset disabled={done} className="contents">
           {value.envRows.map((row, ri) => {
             const resolved = !row.isSecret && slugMap && hasTemplateVars(row.value)
               ? resolveTemplateVars(row.value, slugMap)
@@ -485,6 +494,38 @@ export function AppFormFields({
                 ✕
               </Button>
             )
+            if (row.valueFrom !== undefined && describeValueFrom) {
+              const { preview, problem } = describeValueFrom(row.valueFrom)
+              return (
+                <div key={ri} className="flex flex-col gap-0.5">
+                  <div className="flex items-center gap-2">
+                    <Input value={row.key} readOnly aria-label="Key" className="h-8 font-mono text-xs w-48 shrink-0" />
+                    <code className="flex-1 min-w-0 truncate font-mono text-xs text-muted-foreground" title={preview}>
+                      {preview}
+                    </code>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        onChange({
+                          envRows: value.envRows.map((r, i) => (i === ri ? { ...r, valueFrom: undefined, value: "" } : r)),
+                        })
+                      }
+                      className="h-8 shrink-0 text-xs"
+                    >
+                      Enter manually
+                    </Button>
+                    {removeButton}
+                  </div>
+                  {problem ? (
+                    <p className="text-xs text-destructive pl-1">{problem}</p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground pl-1">Built from other secrets when the apps are created.</p>
+                  )}
+                </div>
+              )
+            }
             return (
               <div key={ri} className="flex flex-col gap-0.5">
                 <div className={cn("flex gap-2", multiline ? "flex-col items-stretch" : "items-center")}>
@@ -515,6 +556,7 @@ export function AppFormFields({
                     isSecret={row.isSecret}
                     placeholder={row.description ?? "value"}
                     className="h-8"
+                    canGenerate
                     onMultilineChange={(m) => setMultilineRows((prev) => ({ ...prev, [ri]: m }))}
                   />
                   {!multiline && (
@@ -541,6 +583,7 @@ export function AppFormFields({
           >
             + Add
           </Button>
+          </fieldset>
         </CollapsibleContent>
       </Collapsible>
 

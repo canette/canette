@@ -8,6 +8,11 @@ import { cn } from "@/lib/utils"
 
 const PEM_HEADER = "-----BEGIN"
 
+// 24 random bytes as hex, like the API's generateSecret: needs no escaping in a URL.
+function randomSecret(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("")
+}
+
 type EnvValueFieldProps = {
   /** Lets a <Label htmlFor> point at the field. */
   id?: string
@@ -17,6 +22,8 @@ type EnvValueFieldProps = {
   placeholder?: string
   className?: string
   autoFocus?: boolean
+  /** Offers to fill an empty secret with a random value. */
+  canGenerate?: boolean
   /** Fires on Enter while in single-line mode — used by "add row" forms to submit. */
   onEnter?: () => void
   /** Notified whenever multi-line mode toggles, so a parent row can re-flow its layout. */
@@ -37,6 +44,7 @@ export function EnvValueField({
   placeholder,
   className,
   autoFocus,
+  canGenerate = false,
   onEnter,
   onMultilineChange,
 }: EnvValueFieldProps) {
@@ -77,6 +85,16 @@ export function EnvValueField({
         />
       )}
       <div className={cn("flex items-center gap-1.5 shrink-0", multiline && "self-end")}>
+        {isSecret && canGenerate && !value && (
+          <button
+            type="button"
+            onClick={() => onChange(randomSecret())}
+            className="text-xs text-muted-foreground hover:text-foreground"
+            title="Fill in a random value"
+          >
+            Generate
+          </button>
+        )}
         {isSecret && (
           <button
             type="button"

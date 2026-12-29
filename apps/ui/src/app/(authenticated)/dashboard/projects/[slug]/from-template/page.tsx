@@ -14,7 +14,13 @@ import { AppFormFields, toSlug, isValidEnvKey } from "@/components/app-form-fiel
 import type { AppFormValue } from "@/components/app-form-fields"
 import { SourceChooser } from "@/components/source-chooser"
 import * as api from "@/lib/api"
-import { resolveTemplateVars, buildSlugMap } from "@/lib/template"
+import {
+  buildSlugMap,
+  previewValueFrom,
+  resolveTemplateVars,
+  rewriteValueFromSlugs,
+  valueFromSecrets,
+} from "@/lib/template"
 import { VOLUME_TYPE_LABELS } from "@/lib/volumes"
 import type { AppTemplate, GitCredential, Project, TemplateVolume } from "@canette/types"
 
@@ -39,7 +45,7 @@ const NO_PROGRESS: Progress = { appId: null, volumesCreated: 0, savedEnv: {} }
 function formValueFromTemplate(app: AppTemplate["apps"][number]): AppFormValue {
   const envRows = [
     ...Object.entries(app.env ?? {}).map(([key, value]) => ({ key, value, isSecret: false })),
-    ...(app.secrets ?? []).map((s) => ({ key: s.name, value: "", isSecret: true, description: s.description })),
+    ...(app.secrets ?? []).map((s) => ({ key: s.name, value: "", isSecret: true, description: s.description, valueFrom: s.valueFrom })),
   ]
   return {
     name: app.name,
@@ -203,6 +209,21 @@ export default function FromTemplatePage() {
     updateApp(index, { name: value, ...(wasAutoSlug ? { slug: toSlug(value) } : {}) })
   }
 
+  // ── Secrets built from other secrets ────────────────────────────────────────
+
+  // What keeps a value_from from being built: a source that was emptied,
+  // removed, renamed or turned into a plain variable in the wizard.
+  function valueFromProblem(valueFrom: string): string | null {
+    for (const { slug, key } of valueFromSecrets(valueFrom)) {
+      const source = appForms[originalSlugs.indexOf(slug)]
+      const appName = source?.name.trim() || slug
+      const row = source?.envRows.find((r) => r.key.trim() === key && r.isSecret && r.valueFrom === undefined)
+      if (!row) return `Needs a secret named ${key} on ${appName}`
+      if (!row.value) return `Fill in ${key} on ${appName} first`
+    }
+    return null
+  }
+
   // ── Validation ────────────────────────────────────────────────────────────────
 
   function allAppsValid(): boolean {
@@ -218,6 +239,7 @@ export default function FromTemplatePage() {
         if (isNaN(port) || port < 1 || port > 65535) return false
       }
       if (form.envRows.some((r) => r.key.trim() && !isValidEnvKey(r.key.trim()))) return false
+      if (form.envRows.some((r) => r.valueFrom !== undefined && valueFromProblem(r.valueFrom))) return false
       return true
     })
   }
@@ -232,21 +254,42 @@ export default function FromTemplatePage() {
       appForms.map((f, i) => ({ originalSlug: originalSlugs[i] ?? f.slug, chosenSlug: f.slug })),
     )
 
-    for (let i = 0; i < appForms.length; i++) {
-      const form = appForms[i]
-      if (creationStatuses[i] === "done") continue
+    const latest = appForms.map((_, i) => progress[i] ?? NO_PROGRESS)
+    const record = (i: number, patch: Partial<Progress>) => {
+      const next = { ...latest[i], ...patch }
+      latest[i] = next
+      setProgress((prev) => prev.map((p, idx) => (idx === i ? next : p)))
+    }
+    const setStatus = (i: number, status: CreationStatus) =>
+      setCreationStatuses((prev) => prev.map((s, idx) => (idx === i ? status : s)))
 
-      let current = progress[i] ?? NO_PROGRESS
-      const record = (patch: Partial<Progress>) => {
-        const next = { ...current, ...patch }
-        current = next
-        setProgress((prev) => prev.map((p, idx) => (idx === i ? next : p)))
-      }
-
-      setCreationStatuses((prev) => prev.map((s, idx) => (idx === i ? "creating" : s)))
+    // Runs one app's step. Returns false when it failed, which stops the
+    // creation: the user can fix the problem and retry.
+    const attempt = async (i: number, step: () => Promise<CreationStatus>): Promise<boolean> => {
+      setStatus(i, "creating")
       setCreationErrors((prev) => prev.map((s, idx) => (idx === i ? "" : s)))
-
       try {
+        setStatus(i, await step())
+        return true
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "Failed to create app"
+        setStatus(i, "error")
+        setCreationErrors((prev) => prev.map((s, idx) => (idx === i ? msg : s)))
+        setCreating(false)
+        return false
+      }
+    }
+
+    const open = appForms.map((_, i) => i).filter((i) => creationStatuses[i] !== "done")
+    const composed = (i: number) =>
+      appForms[i].envRows.flatMap((r) =>
+        r.valueFrom !== undefined && r.key.trim() ? [{ key: r.key.trim(), valueFrom: r.valueFrom }] : [],
+      )
+
+    // First every app with the values that were entered.
+    for (const i of open) {
+      const form = appForms[i]
+      const ok = await attempt(i, async () => {
         const port = parseInt(form.port, 10)
         const appBody =
           form.sourceType === "git"
@@ -275,46 +318,54 @@ export default function FromTemplatePage() {
                 canetteConfig: form.canetteConfig.trim() || undefined,
               }
 
-        const appId = current.appId ?? (await api.apps.create(project.id, appBody)).id
-        record({ appId })
+        const appId = latest[i].appId ?? (await api.apps.create(project.id, appBody)).id
+        record(i, { appId })
 
         // Before anything can deploy the app: a database that first starts
         // without its volume loses its data on the next restart.
         const volumes = appVolumes[i] ?? []
-        for (let vi = current.volumesCreated; vi < volumes.length; vi++) {
+        for (let vi = latest[i].volumesCreated; vi < volumes.length; vi++) {
           const { type, mountPath, config } = volumes[vi]
           await api.volumes.create(appId, { type, mountPath, config })
-          record({ volumesCreated: vi + 1 })
+          record(i, { volumesCreated: vi + 1 })
         }
 
         const envRows = form.envRows.map((r) => ({ ...r, key: r.key.trim() })).filter((r) => r.key)
 
         // Rows written by a failed attempt, and since removed or switched
         // between variable and secret.
-        for (const [key, wasSecret] of Object.entries(current.savedEnv)) {
+        for (const [key, wasSecret] of Object.entries(latest[i].savedEnv)) {
           if (envRows.some((r) => r.key === key && r.isSecret === wasSecret)) continue
           if (wasSecret) await api.env.deleteSecret(appId, key)
           else await api.env.deleteVar(appId, key)
-          record({ savedEnv: Object.fromEntries(Object.entries(current.savedEnv).filter(([k]) => k !== key)) })
+          record(i, { savedEnv: Object.fromEntries(Object.entries(latest[i].savedEnv).filter(([k]) => k !== key)) })
         }
 
-        for (const { key, value, isSecret } of envRows) {
+        for (const { key, value, isSecret, valueFrom } of envRows) {
+          if (valueFrom !== undefined) continue
           if (isSecret) {
             await api.env.putSecret(appId, key, value)
           } else {
             await api.env.putVar(appId, key, resolveTemplateVars(value, slugMap))
           }
-          record({ savedEnv: { ...current.savedEnv, [key]: isSecret } })
+          record(i, { savedEnv: { ...latest[i].savedEnv, [key]: isSecret } })
         }
+        return composed(i).length > 0 ? "pending" : "done"
+      })
+      if (!ok) return
+    }
 
-        setCreationStatuses((prev) => prev.map((s, idx) => (idx === i ? "done" : s)))
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : "Failed to create app"
-        setCreationStatuses((prev) => prev.map((s, idx) => (idx === i ? "error" : s)))
-        setCreationErrors((prev) => prev.map((s, idx) => (idx === i ? msg : s)))
-        setCreating(false)
-        return
-      }
+    // Then the secrets built from those, so the order of the apps in the
+    // template doesn't matter.
+    for (const i of open.filter((idx) => composed(idx).length > 0)) {
+      const ok = await attempt(i, async () => {
+        for (const { key, valueFrom } of composed(i)) {
+          await api.env.composeSecret(latest[i].appId!, key, rewriteValueFromSlugs(valueFrom, slugMap))
+          record(i, { savedEnv: { ...latest[i].savedEnv, [key]: true } })
+        }
+        return "done"
+      })
+      if (!ok) return
     }
 
     setCreating(false)
@@ -435,6 +486,11 @@ export default function FromTemplatePage() {
                     slugMap={slugMap}
                     autoFocus={i === 0}
                     created={progress[i]?.appId != null}
+                    done={status === "done"}
+                    describeValueFrom={(valueFrom) => ({
+                      preview: previewValueFrom(valueFrom, slugMap),
+                      problem: valueFromProblem(valueFrom),
+                    })}
                   />
                 )}
                 {(appVolumes[i]?.length ?? 0) > 0 && (

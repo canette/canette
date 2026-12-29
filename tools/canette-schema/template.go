@@ -27,7 +27,7 @@ type TemplateApp struct {
 	// Suggested app slug, unique within the template: lowercase letters,
 	// digits and hyphens, 1-63 characters, starting and ending with a letter
 	// or digit. Other apps can reference it as {{apps.<slug>.slug}} in env
-	// values.
+	// values and in a secret's value_from.
 	Slug string `yaml:"slug" jsonschema:"required,pattern=^[a-z0-9]([a-z0-9-]{0\\,61}[a-z0-9])?$"`
 	// Where the app's image comes from: "git" builds the image from a Git
 	// repository, "image" deploys an existing container image.
@@ -61,7 +61,8 @@ type TemplateApp struct {
 	// reserved.
 	Env map[string]string `yaml:"env,omitempty"`
 	// Secrets the app needs. The wizard asks for their values, which are
-	// never stored in the template.
+	// never stored in the template, or builds them from other secrets with
+	// value_from.
 	Secrets []TemplateSecret `yaml:"secrets,omitempty"`
 	// Volumes to mount, created together with the app, before its first
 	// deploy. Mount paths must be unique within the app. An app with a pvc
@@ -94,11 +95,12 @@ type TemplateVolumeConfig struct {
 	Content string `yaml:"content,omitempty"`
 }
 
-// TemplateSecret is a secret name, or an object with a name and a
-// description that guides whoever fills in the value.
+// TemplateSecret is a secret name, or an object with a name and either a
+// description that guides whoever fills in the value, or a value_from.
 type TemplateSecret struct {
 	Name        string
 	Description string
+	ValueFrom   string
 }
 
 // JSONSchema describes the two accepted forms of a template secret.
@@ -106,8 +108,16 @@ func (TemplateSecret) JSONSchema() *jsonschema.Schema {
 	props := jsonschema.NewProperties()
 	props.Set("name", &jsonschema.Schema{Type: "string", Description: "Secret name, e.g. DATABASE_URL."})
 	props.Set("description", &jsonschema.Schema{Type: "string", Description: "Shown in the wizard next to the value field."})
+	props.Set("value_from", &jsonschema.Schema{
+		Type: "string",
+		Description: "Builds the value from secrets of apps in this template, so a password is entered once. " +
+			"{{apps.<slug>.secrets.<KEY>}} is a secret listed on that app, {{apps.<slug>.slug}} its slug, which is also its hostname. " +
+			"Add | urlencode to a secret used inside a URL. At least one secret reference is required, " +
+			"and the referenced secret can't use value_from itself.",
+		Examples: []any{"postgres://app:{{apps.db.secrets.POSTGRES_PASSWORD | urlencode}}@{{apps.db.slug}}:5432/app"},
+	})
 	return &jsonschema.Schema{
-		Description: "A secret name, or an object with a name and a description that guides whoever fills in the value.",
+		Description: "A secret name, or an object with a name and optionally a description, or a value_from that builds the value from other secrets.",
 		OneOf: []*jsonschema.Schema{
 			{Type: "string", Description: "Secret name, e.g. DATABASE_URL."},
 			{Type: "object", Properties: props, Required: []string{"name"}},

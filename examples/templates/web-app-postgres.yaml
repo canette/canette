@@ -6,9 +6,8 @@
 # app. The database's data lives on a 5 GiB persistent volume. Pick the size in
 # the wizard: it can't be changed later.
 #
-# The password is entered twice in the wizard: once as POSTGRES_PASSWORD on
-# the database, and once inside DATABASE_URL on the web app. They must match.
-# A hex password (openssl rand -hex 24) needs no URL-escaping.
+# Set the password once, as POSTGRES_PASSWORD on the database: click Generate
+# in the wizard. DATABASE_URL on the web app is built from it.
 #
 # The app should retry its database connection on startup: while the database
 # restarts, connections are refused for a few seconds.
@@ -27,9 +26,9 @@ apps:
       HOME: /tmp
     secrets:
       - name: DATABASE_URL
-        description: "postgres://app:<POSTGRES_PASSWORD>@<database slug>:5432/app, using the same password as the database"
+        value_from: "postgres://app:{{apps.db.secrets.POSTGRES_PASSWORD | urlencode}}@{{apps.db.slug}}:5432/app"
       - name: SESSION_SECRET
-        description: "Generate with: openssl rand -hex 32"
+        description: "A random string: click Generate"
     resources:
       requests:
         cpu: 100m
@@ -53,7 +52,7 @@ apps:
       PGDATA: /data/pgdata
     secrets:
       - name: POSTGRES_PASSWORD
-        description: "Generate with: openssl rand -hex 24, and use the same value in the web app's DATABASE_URL"
+        description: "A random password: click Generate"
     resources:
       requests:
         cpu: 100m
