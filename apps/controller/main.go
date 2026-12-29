@@ -22,6 +22,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
+	"canette.dev/controller/internal/config"
 	"canette.dev/controller/internal/controller"
 	controllerhealth "canette.dev/controller/internal/health"
 	k8sres "canette.dev/controller/internal/k8s"
@@ -160,6 +161,11 @@ func run(log *zap.Logger) error {
 		return err
 	}
 
+	maxResources, err := loadMaxResources()
+	if err != nil {
+		return err
+	}
+
 	imagePullSecretsEnabled := env.EnvOr("IMAGE_PULL_SECRETS_ENABLED", "true") == "true"
 	networkPolicyEnabled := env.EnvOr("NETWORK_POLICY_ENABLED", "true") == "true"
 	registryAuthConfigFile := env.EnvOr("REGISTRY_AUTH_CONFIG_FILE", "")
@@ -180,6 +186,7 @@ func run(log *zap.Logger) error {
 		AuthgateImagePullPolicy: authgateImagePullPolicy,
 		Workload:                workload,
 		NamespacePolicy:         nsPolicy,
+		MaxResources:            maxResources,
 		StorageClassName:        os.Getenv("STORAGE_CLASS_NAME"),
 	}
 
@@ -298,6 +305,23 @@ func loadNamespacePolicy() (k8sres.NamespacePolicy, error) {
 		}
 	}
 	return p, nil
+}
+
+// loadMaxResources reads the caps on what one app may ask for, set from Helm
+// values (controller.maxResources). The fallbacks match the chart defaults;
+// an empty value or 0 means no cap.
+func loadMaxResources() (config.MaxResources, error) {
+	get := func(key, def string) string {
+		if v, set := os.LookupEnv(key); set {
+			return v
+		}
+		return def
+	}
+	return config.ParseMaxResources(
+		get("MAX_RESOURCES_CPU", "2"),
+		get("MAX_RESOURCES_MEMORY", "4Gi"),
+		get("MAX_RESOURCES_REPLICAS", "5"),
+	)
 }
 
 // warningLogger logs API server warnings once each. Pod Security warnings

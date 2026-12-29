@@ -66,6 +66,25 @@ Fields are split between the UI (stored in the database) and `canette.yaml` (com
 | `security` | `canette.yaml` only | Opt-in [hardened mode](/docs/security/hardened-mode). An invalid `security` block fails the deployment instead of being ignored |
 | `ingress.enabled` | UI as default, `canette.yaml` overrides | `false` suppresses the HTTPRoute for this deployment only — equivalent to setting the app's visibility to Private in the UI |
 
+## Resources
+
+`resources` sets the CPU and memory of the app's container: `requests` is what Kubernetes reserves for it, `limits` the most it may use. `replicas` is the number of pods. A field you leave out uses the platform default set by the canette admin.
+
+Values are Kubernetes quantities:
+
+| | Examples | Meaning |
+|---|---------|---------|
+| `cpu` | `100m`, `0.5`, `2` | A tenth of a core, half a core, two cores |
+| `memory` | `512Mi`, `2Gi` | Mebibytes, gibibytes. `MB` and `GB` are not valid |
+
+The deployment fails, with the reason in the deploy log, when:
+
+- a value isn't a valid quantity, or isn't greater than 0
+- a request is greater than its limit. This includes the platform defaults: if you only set `requests.memory: 1Gi` and the default limit is `512Mi`, set `limits.memory` too
+- a request, a limit or `replicas` is above the maximum set by the canette admin (2 CPU, `4Gi` and 5 replicas unless [changed](/docs/self-hosting/helm#app-resource-maximums)). The message names the maximum
+
+An invalid quantity in the `canette.yaml` in your repository already fails the build.
+
 ## Healthcheck
 
 With a `healthcheck` block, canette adds a readiness probe to the app's container. Until the probe passes, the app gets no traffic and the deployment isn't reported live. If a running app stops passing it, it is taken out of traffic until it passes again. The probe never restarts the container. Without the block, the app counts as ready as soon as its container runs.

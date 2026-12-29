@@ -257,13 +257,9 @@ func (s *Store) GetAppConfig(ctx context.Context, dep DeployingDeployment) (*App
 		}
 	}
 
-	const maxReplicas = 20
 	replicas := 1
 	if cfg.Replicas != nil && *cfg.Replicas >= 1 {
 		replicas = *cfg.Replicas
-		if replicas > maxReplicas {
-			replicas = maxReplicas
-		}
 	}
 
 	// Env vars: snapshot env_vars as base, canette_config env section overrides.

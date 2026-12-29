@@ -23,10 +23,6 @@ import (
 const (
 	schemaBaseURL = "https://canette.dev/schema/"
 	draft07       = "http://json-schema.org/draft-07/schema#"
-
-	// QuantityPattern is the Kubernetes resource quantity format, as published
-	// in the Kubernetes OpenAPI spec (k8s.io/apimachinery resource.Quantity).
-	QuantityPattern = `^([+-]?[0-9.]+)([eEinumkKMGTP]*[-+]?[0-9]*)$`
 )
 
 func main() {
@@ -109,8 +105,8 @@ func mapType(t reflect.Type) *jsonschema.Schema {
 	if t == reflect.TypeFor[canetteyaml.Quantity]() {
 		// YAML reads `cpu: 1` as a number; it decodes to the string "1".
 		return &jsonschema.Schema{AnyOf: []*jsonschema.Schema{
-			{Type: "string", Pattern: QuantityPattern},
-			{Type: "number", Minimum: json.Number("0")},
+			{Type: "string", Pattern: canetteyaml.QuantityPattern},
+			{Type: "number", ExclusiveMinimum: json.Number("0")},
 		}}
 	}
 	return nil

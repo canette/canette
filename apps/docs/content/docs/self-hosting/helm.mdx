@@ -165,6 +165,22 @@ Applied to every user app. `-1` leaves a field unset, so the Kubernetes default 
 | `controller.workloads.cronJob.activeDeadlineSeconds` | `21600` | Max runtime of one run (6h) |
 | `controller.workloads.cronJob.ttlSecondsAfterFinished` | `86400` | Delete finished Jobs and their pods after this many seconds (1 day) |
 
+### App resource maximums
+
+The most one app may ask for through `resources` and `replicas` in its [canette.yaml](/docs/configuration/canette-yaml#resources). A deployment above a maximum fails before anything is applied, and its deploy log names the field, the value and the maximum. `""` or `0` means no maximum.
+
+| Value | Default | Description |
+|-------|---------|-------------|
+| `controller.maxResources.cpu` | `2` | Max CPU request and limit of an app's container |
+| `controller.maxResources.memory` | `4Gi` | Max memory request and limit of an app's container |
+| `controller.maxResources.replicas` | `5` | Max pods per app. Doesn't apply to cron jobs |
+
+The chart refuses to render when a value in `api.defaultResources` is above its maximum, since every app that uses the defaults would then fail to deploy. To cap what a whole project uses in total, see [Resource quotas](/docs/security/platform-security#resource-quotas-optional).
+
+<Callout type="warn">
+  **Upgrading from a version without `controller.maxResources`:** CPU and memory had no maximum before, and replicas above 20 were silently reduced to 20. Apps above the new maximums keep running, but their next deploy fails. Raise the values before upgrading if any app needs more.
+</Callout>
+
 ### Namespace policy and storage
 
 Applied to every project namespace on its next deploy. See [Pod Security Admission](/docs/security/platform-security#pod-security-admission) and [Resource quotas](/docs/security/platform-security#resource-quotas-optional).

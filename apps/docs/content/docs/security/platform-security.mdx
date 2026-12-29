@@ -123,6 +123,10 @@ Ordinary apps meet `baseline` without changes. Set the levels with the `controll
 
 The Helm values are the only source for these labels. If someone changes a label on a project namespace by hand (for example to allow a privileged pod), the controller resets it on that project's next deploy.
 
+### Resource maximums
+
+One app can ask for at most 2 CPU, `4Gi` of memory and 5 replicas by default. A deployment above that fails before anything is applied, with a message in the deploy log. Change the maximums with the [`controller.maxResources`](/docs/self-hosting/helm#app-resource-maximums) Helm values.
+
 ### Resource quotas (optional)
 
 Admins can cap what one project may use in total with a `ResourceQuota` (`canette-quota`), and limit single containers or volumes with a `LimitRange` (`canette-limits`). Both are off by default and configured with the `controller.namespaceQuota` and `controller.namespaceLimitRange` Helm values. When a quota is set, leave room for one extra pod: a rolling update starts the new pod before stopping the old one.

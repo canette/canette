@@ -96,6 +96,9 @@ func run() error {
 	// deployments.canette_config for the runtime fields (resources, replicas,
 	// security, ...). Only emitted when a repo canette.yaml exists.
 	if rawYAML, readErr := os.ReadFile(canetteYAMLPath); readErr == nil {
+		if err := config.CheckResources(rawYAML); err != nil {
+			return fmt.Errorf("canette.yaml: %w", err)
+		}
 		fmt.Printf("CAN_CANETTE_CONFIG=%s\n", base64.StdEncoding.EncodeToString(rawYAML))
 	}
 

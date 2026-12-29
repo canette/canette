@@ -175,6 +175,12 @@ spec:
               value: {{ .Values.api.defaultResources.cpuLimit | quote }}
             - name: DEFAULT_MEMORY_LIMIT
               value: {{ .Values.api.defaultResources.memoryLimit | quote }}
+            - name: MAX_RESOURCES_CPU
+              value: {{ .Values.controller.maxResources.cpu | toString | quote }}
+            - name: MAX_RESOURCES_MEMORY
+              value: {{ .Values.controller.maxResources.memory | toString | quote }}
+            - name: MAX_RESOURCES_REPLICAS
+              value: {{ .Values.controller.maxResources.replicas | int | quote }}
             - name: WEBHOOK_BASE_URL
               value: {{ .Values.api.webhookBaseUrl | quote }}
             - name: GIT_CREDENTIAL_ALLOWED_ORIGINS

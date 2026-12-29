@@ -29,3 +29,24 @@ build:
 		t.Errorf("Args[NODE_ENV] = %q, want %q", cfg.Build.Args["NODE_ENV"], "production")
 	}
 }
+
+func TestCheckResources(t *testing.T) {
+	cases := []struct {
+		name, yaml string
+		wantErr    bool
+	}{
+		{"valid", "resources: {limits: {cpu: 1, memory: 1Gi}}", false},
+		{"no resources", "build: {context: .}", false},
+		{"invalid quantity", "resources: {limits: {memory: 2GB}}", true},
+		// Left to the controller, like every runtime field of the wrong type.
+		{"wrong type", "resources: [1, 2]", false},
+		{"not YAML", "a: [", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := CheckResources([]byte(tc.yaml)); (err != nil) != tc.wantErr {
+				t.Errorf("err = %v, want error: %v", err, tc.wantErr)
+			}
+		})
+	}
+}

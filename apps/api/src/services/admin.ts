@@ -395,12 +395,21 @@ export function getSecurityInfo(): ScanInfo {
 
 // Resource defaults are configured via Helm values and injected as environment variables.
 // They are read-only at runtime — change them by updating the Helm release.
+// The maximums are enforced by the controller, which reads the same variables;
+// here they are only for display. Empty or 0 means no max.
 export function getResourceDefaults(): ResourceDefaults {
+  const max = (value: string) => (value === "" || value === "0" ? null : value)
+  const maxReplicas = max(process.env.MAX_RESOURCES_REPLICAS ?? "5")
   return {
     cpuRequest: process.env.DEFAULT_CPU_REQUEST ?? "100m",
     memoryRequest: process.env.DEFAULT_MEMORY_REQUEST ?? "128Mi",
     cpuLimit: process.env.DEFAULT_CPU_LIMIT ?? "500m",
     memoryLimit: process.env.DEFAULT_MEMORY_LIMIT ?? "512Mi",
+    max: {
+      cpu: max(process.env.MAX_RESOURCES_CPU ?? "2"),
+      memory: max(process.env.MAX_RESOURCES_MEMORY ?? "4Gi"),
+      replicas: maxReplicas === null ? null : Number(maxReplicas),
+    },
   }
 }
 

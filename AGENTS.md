@@ -278,6 +278,15 @@ Fields are split between the database (set via UI) and `canette.yaml` (committed
 
 **Merge happens at deploy time, not on UI interaction.** The UI always reads and writes DB values. The builder stores repository YAML emitted by `canette-build` in the deployment record; the controller reads that record and applies overrides when constructing K8s resources. It does not read the build workspace. The UI may show a note that certain fields could be overridden by `canette.yaml`.
 
+### Resource validation and maximums
+
+An invalid quantity, a request above its limit, or a value above the admin's maximum (`controller.maxResources` in Helm: cpu, memory, replicas) **fails the deployment** (#416), unlike most canette.yaml errors, which only warn. Never clamp: an app that gets less than it asked for fails in confusing ways.
+
+- Format and "greater than 0": `ResourceConfig.Validate()` in `packages/golib/canetteyaml`, by `QuantityPattern`, which the schema uses too. It has no Kubernetes dependency on purpose. The Helm helper `canette.quantityValue` repeats the pattern: keep them in step.
+- Request vs limit and the maximum: `config.CheckResources()` in the controller, called by `prepare` on the values resolved over the snapshot defaults, the only place where both layers and the maximum are known.
+- `canette-build` runs only the format check on the repo's `canette.yaml`, before the build.
+- The chart refuses to render when `api.defaultResources` is above the maximum. The API gets the same `MAX_RESOURCES_*` variables only to show them on the admin settings page.
+
 ### Hardened mode (`security`)
 
 An opinionated preset, not a set of raw securityContext fields (#251). `security.hardened: true` sets on the **app container only** (never the authgate sidecar): `runAsNonRoot`, `runAsUser`/`runAsGroup` = `user` (default `DefaultHardenedUser` 10001), `readOnlyRootFilesystem`, `capabilities.drop: [ALL]`; and on the pod `fsGroup` = `user` with `fsGroupChangePolicy: OnRootMismatch`. Together with the #250 defaults this meets PSA `restricted`. Escape hatches: `writable_paths` (emptyDir mounts, default `["/tmp"]`, `[]` = none, a user volume on the same path wins), `read_only_root_filesystem: false`, `user`. All three are ignored (with a deploy-log warning) unless `hardened: true`.

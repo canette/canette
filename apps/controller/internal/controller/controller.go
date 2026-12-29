@@ -38,7 +38,8 @@ type Config struct {
 	AuthgateImagePullPolicy string // imagePullPolicy for the authgate sidecar; empty leaves the Kubernetes default
 	Workload                k8sres.WorkloadDefaults
 	NamespacePolicy         k8sres.NamespacePolicy
-	StorageClassName        string // PVC storage class for new volumes; empty uses the cluster default
+	MaxResources            config.MaxResources // caps on what one app may ask for
+	StorageClassName        string              // PVC storage class for new volumes; empty uses the cluster default
 }
 
 // Controller polls for apps whose intent needs work and reconciles them.

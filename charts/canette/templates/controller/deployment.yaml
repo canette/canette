@@ -1,3 +1,4 @@
+{{- include "canette.checkMaxResources" . -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -111,6 +112,12 @@ spec:
             - name: NAMESPACE_LIMIT_RANGE_LIMITS
               value: {{ .Values.controller.namespaceLimitRange.limits | toJson | quote }}
             {{- end }}
+            - name: MAX_RESOURCES_CPU
+              value: {{ .Values.controller.maxResources.cpu | toString | quote }}
+            - name: MAX_RESOURCES_MEMORY
+              value: {{ .Values.controller.maxResources.memory | toString | quote }}
+            - name: MAX_RESOURCES_REPLICAS
+              value: {{ .Values.controller.maxResources.replicas | int | quote }}
             - name: STORAGE_CLASS_NAME
               value: {{ .Values.controller.storageClassName | quote }}
             {{- if and (eq (include "canette.imagePullSecretsEnabled" .) "true") (include "canette.registryAuthSecretName" .) }}

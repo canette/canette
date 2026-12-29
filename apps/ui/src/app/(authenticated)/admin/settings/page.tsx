@@ -266,9 +266,9 @@ export default function AdminSettingsPage() {
 
         <Separator />
 
-        {/* Resource defaults */}
+        {/* Resource defaults and maximums */}
         <section>
-          <h2 className="text-sm font-medium mb-4">Resource defaults</h2>
+          <h2 className="text-sm font-medium mb-4">Resource defaults and maximums</h2>
           <div className="rounded-lg border border-border p-6 flex flex-col gap-4">
             <p className="text-sm text-muted-foreground">
               Default CPU and memory allocations applied to every app deployment when no per-app override
@@ -293,6 +293,26 @@ export default function AdminSettingsPage() {
                 <div>
                   <p className="text-xs text-muted-foreground mb-1">Memory limit</p>
                   <p className="font-mono text-sm">{resourceDefaults.memoryLimit}</p>
+                </div>
+              </div>
+            )}
+            <p className="text-sm text-muted-foreground">
+              The most one app may ask for. A deployment above it fails. Configured via Helm values
+              (<code className="text-xs">controller.maxResources</code>).
+            </p>
+            {resourceDefaults && (
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-xs text-muted-foreground mb-1">Max CPU</p>
+                  <p className="font-mono text-sm">{resourceDefaults.max.cpu ?? "No limit"}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground mb-1">Max memory</p>
+                  <p className="font-mono text-sm">{resourceDefaults.max.memory ?? "No limit"}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground mb-1">Max replicas</p>
+                  <p className="font-mono text-sm">{resourceDefaults.max.replicas ?? "No limit"}</p>
                 </div>
               </div>
             )}
