@@ -38,6 +38,9 @@ Each canette service is a single binary or container. All configuration is provi
 | `DEFAULT_MEMORY_REQUEST` | no | Default memory request for app deployments. Default: `128Mi`. |
 | `DEFAULT_CPU_LIMIT` | no | Default CPU limit for app deployments. Default: `500m`. |
 | `DEFAULT_MEMORY_LIMIT` | no | Default memory limit for app deployments. Default: `512Mi`. |
+| `MAX_RESOURCES_CPU` | no | Mirrors the controller value — displayed in the admin UI. Default: `2`. Empty or `0` means no maximum. |
+| `MAX_RESOURCES_MEMORY` | no | Mirrors the controller value — displayed in the admin UI. Default: `4Gi`. Empty or `0` means no maximum. |
+| `MAX_RESOURCES_REPLICAS` | no | Mirrors the controller value — displayed in the admin UI. Default: `5`. Empty or `0` means no maximum. |
 | `WEBHOOK_BASE_URL` | no | Public base URL used when registering webhooks with git providers. Defaults to `UI_URL`. |
 | `GIT_CREDENTIAL_ALLOWED_ORIGINS` | no | Comma-separated HTTPS origins (e.g. `https://git.example.com,https://gitea.example.com:3443`) that git credentials may be sent to, beyond `github.com` / `gitlab.com`. Required for PAT credentials on self-hosted git hosts. Must match the builder's value. See [Git credentials](/docs/configuration/git-credentials#allowed-hosts). |
 | `IMAGE_REPO` | no | Registry address (same value as on the builder). Used by the API to resolve the active scan provider for the admin settings display. |
@@ -88,6 +91,9 @@ Each canette service is a single binary or container. All configuration is provi
 | `POLL_INTERVAL` | no | How often to poll for pending deployments. Default: `5s`. |
 | `LOG_TAIL_INTERVAL` | no | How often to tail build logs. Default: `10s`. |
 | `MAX_CONCURRENT` | no | Maximum number of concurrent deployments. Default: `3`. |
+| `MAX_RESOURCES_CPU` | no | Max CPU request and limit an app may ask for. Default: `2`. Empty or `0` means no maximum. |
+| `MAX_RESOURCES_MEMORY` | no | Max memory request and limit an app may ask for. Default: `4Gi`. Empty or `0` means no maximum. |
+| `MAX_RESOURCES_REPLICAS` | no | Max pods per app. Default: `5`. Empty or `0` means no maximum. |
 
 ## Logstreamer (`canette-logstreamer`)
 

@@ -14,6 +14,7 @@ import (
 	"canette.dev/controller/internal/config"
 	k8sres "canette.dev/controller/internal/k8s"
 	"canette.dev/controller/internal/store"
+	"canette.dev/lib/canetteyaml"
 	"canette.dev/lib/crypto"
 )
 
@@ -315,6 +316,27 @@ func (c *Controller) prepare(ctx context.Context, log *zap.Logger, dep store.Dep
 		msg := fmt.Sprintf("Warning: canette.yaml could not be parsed (%s); using defaults", cfgErr)
 		log.Warn("invalid canette.yaml, using defaults", zap.Error(cfgErr))
 		c.appendLog(ctx, log, dep.ID, "controller", msg)
+	}
+
+	// Checked on the resolved values, since canette.yaml and the platform
+	// defaults can each set only one side of a request/limit pair. CronJobs
+	// have no replicas.
+	replicas := appCfg.Replicas
+	if appCfg.DeploymentType == "cronjob" {
+		replicas = 0
+	}
+	if err := config.CheckResources(canetteyaml.ResourceConfig{
+		Requests: canetteyaml.ResourceValues{
+			CPU:    canetteyaml.Quantity(appCfg.Resources.CPURequest),
+			Memory: canetteyaml.Quantity(appCfg.Resources.MemoryRequest),
+		},
+		Limits: canetteyaml.ResourceValues{
+			CPU:    canetteyaml.Quantity(appCfg.Resources.CPULimit),
+			Memory: canetteyaml.Quantity(appCfg.Resources.MemoryLimit),
+		},
+	}, replicas, c.cfg.MaxResources); err != nil {
+		c.appendLog(ctx, log, dep.ID, "controller", "Error: "+err.Error())
+		return none, k8sres.DeployConfig{}, nil, err
 	}
 
 	// 2. Fetch and decrypt secrets.

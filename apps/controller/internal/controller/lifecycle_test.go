@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"canette.dev/controller/internal/config"
 	k8sres "canette.dev/controller/internal/k8s"
 	"canette.dev/controller/internal/store"
 	"canette.dev/controller/internal/storetest"
@@ -702,5 +704,101 @@ func TestRunApp_RepairReappliesLiveTarget(t *testing.T) {
 	}
 	if r := f.runtime(); r.reconciled != 2 || r.applied.String != "d1" || r.leased {
 		t.Errorf("runtime %+v", r)
+	}
+}
+
+// limit caps apps at 5 replicas and 4Gi of memory.
+func (f *lifecycleFixture) limit() {
+	f.t.Helper()
+	max, err := config.ParseMaxResources("", "4Gi", "5")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.c.cfg.MaxResources = max
+}
+
+// Resources that can't be applied fail the deployment before anything is,
+// with the reason in its error and in the deploy log.
+func TestRunApp_InvalidResourcesFailDeploy(t *testing.T) {
+	for name, tc := range map[string]struct{ yaml, want string }{
+		"format":              {"resources: {limits: {memory: 2GB}}", "not a valid quantity"},
+		"above default limit": {"resources: {requests: {memory: 1Gi}}", "is greater than resources.limits.memory (512Mi)"},
+		"above max memory":    {"resources: {limits: {memory: 8Gi}}", "8Gi is above the maximum of 4Gi"},
+		"above max replicas":  {"replicas: 6", "replicas: 6 is above the maximum of 5"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLifecycleFixture(t)
+			f.limit()
+			f.deployment("d1", "pending_deployment")
+			f.exec(`UPDATE deployments SET canette_config = $1 WHERE id = 'd1'`, tc.yaml)
+			f.intent("running", "d1")
+
+			f.run(context.Background())
+
+			if got := f.status("d1"); got != "failed" {
+				t.Errorf("d1 is %s, want failed", got)
+			}
+			if n := f.applies.Load(); n != 0 {
+				t.Errorf("applied %d times, want none", n)
+			}
+			if !f.logged("d1", tc.want) {
+				t.Errorf("deploy log doesn't say %q", tc.want)
+			}
+			var msg sql.NullString
+			if err := f.db.QueryRow(`SELECT error_message FROM deployments WHERE id = 'd1'`).Scan(&msg); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(msg.String, tc.want) {
+				t.Errorf("error_message = %q, want %q", msg.String, tc.want)
+			}
+		})
+	}
+}
+
+// A repair of an app that is above a max set after it went live fails, but
+// leaves the app running as it is.
+func TestRunApp_RepairAboveMaxKeepsLive(t *testing.T) {
+	f := newLifecycleFixture(t)
+	f.limit()
+	f.deployment("d1", "live")
+	f.exec(`UPDATE deployments SET canette_config = 'replicas: 6' WHERE id = 'd1'`)
+	f.intent("running", "d1")
+	f.exec(`INSERT INTO app_runtime (app_id, reconciled_generation, applied_deployment_id) VALUES ('a1', 1, 'd1')`)
+	f.intent("running", "") // the repair
+
+	f.run(context.Background())
+
+	if got := f.status("d1"); got != "live" {
+		t.Errorf("d1 is %s, want live", got)
+	}
+	if n := f.applies.Load(); n != 0 {
+		t.Errorf("applied %d times, want none", n)
+	}
+	if r := f.runtime(); r.reconciled != 2 || r.applied.String != "d1" {
+		t.Errorf("runtime %+v", r)
+	}
+	var lastError sql.NullString
+	if err := f.db.QueryRow(`SELECT last_error FROM app_runtime WHERE app_id = 'a1'`).Scan(&lastError); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(lastError.String, "replicas: 6") {
+		t.Errorf("last_error = %q", lastError.String)
+	}
+}
+
+// Cron jobs don't use replicas, so the max doesn't apply to them.
+func TestRunApp_CronJobIgnoresReplicas(t *testing.T) {
+	f := newLifecycleFixture(t)
+	f.limit()
+	f.deployment("d1", "pending_deployment")
+	f.exec(`UPDATE deployments SET canette_config = 'replicas: 6',
+		deployment_snapshot = '{"app":{"id":"a1","slug":"a","deployment_type":"cronjob","schedule":"0 3 * * *"},"project":{"id":"p1","slug":"p"}}'
+		WHERE id = 'd1'`)
+	f.intent("running", "d1")
+
+	f.run(context.Background())
+
+	if got := f.status("d1"); got != "live" {
+		t.Errorf("d1 is %s, want live", got)
 	}
 }

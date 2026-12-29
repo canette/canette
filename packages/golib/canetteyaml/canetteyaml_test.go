@@ -289,3 +289,53 @@ func TestHealthcheckSpecValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestResourceConfigValidate(t *testing.T) {
+	const invalid, notPositive = "is not a valid quantity", "must be greater than 0"
+	cases := []struct {
+		value   Quantity
+		wantErr string
+	}{
+		{"", ""},
+		{"100m", ""},
+		{"2", ""},
+		{".5", ""},
+		{"0.5", ""},
+		{"512Mi", ""},
+		{"2G", ""},
+		{"1e3", ""},
+		{"1e+09", ""}, // how the YAML merge writes a large float
+		{"2GB", invalid},
+		{"512MB", invalid},
+		{"512mb", invalid},
+		{"512 Mi", invalid},
+		{"1..2", invalid},
+		{"5Kii", invalid},
+		{"lots", invalid},
+		{"-lots", invalid},
+		{"0", notPositive},
+		{"0Mi", notPositive},
+		{"0.0", notPositive},
+		{"0e5", notPositive},
+		{"-1", notPositive},
+	}
+	for _, tc := range cases {
+		for field, cfg := range map[string]ResourceConfig{
+			"requests.cpu":    {Requests: ResourceValues{CPU: tc.value}},
+			"requests.memory": {Requests: ResourceValues{Memory: tc.value}},
+			"limits.cpu":      {Limits: ResourceValues{CPU: tc.value}},
+			"limits.memory":   {Limits: ResourceValues{Memory: tc.value}},
+		} {
+			err := cfg.Validate()
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Errorf("%s %q: unexpected error %v", field, tc.value, err)
+				}
+				continue
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) || !strings.Contains(err.Error(), "resources."+field) {
+				t.Errorf("%s %q: err = %v, want one naming the field with %q", field, tc.value, err, tc.wantErr)
+			}
+		}
+	}
+}

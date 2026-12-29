@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"strings"
 )
 
 // Limits enforced by BuildSpec.Validate. tools/canette-schema reads these
@@ -106,6 +107,43 @@ func (s SecuritySpec) Validate() error {
 			return fmt.Errorf("security.writable_paths lists %q more than once", p)
 		}
 		seen[p] = true
+	}
+	return nil
+}
+
+// QuantityPattern matches a non-negative Kubernetes resource quantity: a
+// decimal number, then an optional SI suffix (100m, 2G), binary suffix (512Mi)
+// or exponent (1e3). Stricter than the pattern Kubernetes publishes, which
+// also matches values its parser rejects.
+const QuantityPattern = `^\+?([0-9]+(\.[0-9]*)?|\.[0-9]+)([numkMGTPE]|[KMGTPE]i|[eE][+-]?[0-9]+)?$`
+
+var quantityRe = regexp.MustCompile(QuantityPattern)
+
+// Validate checks that every quantity that is set has a valid format and is
+// greater than 0. Whether requests fit their limits and the platform maximum
+// depends on the platform's settings, so the controller checks that.
+func (r ResourceConfig) Validate() error {
+	for _, f := range []struct {
+		name     string
+		value    Quantity
+		examples string
+	}{
+		{"requests.cpu", r.Requests.CPU, "100m or 2"},
+		{"requests.memory", r.Requests.Memory, "512Mi or 2Gi"},
+		{"limits.cpu", r.Limits.CPU, "100m or 2"},
+		{"limits.memory", r.Limits.Memory, "512Mi or 2Gi"},
+	} {
+		if f.value == "" {
+			continue
+		}
+		v, negative := strings.CutPrefix(string(f.value), "-")
+		m := quantityRe.FindStringSubmatch(v)
+		if m == nil {
+			return fmt.Errorf("resources.%s: %q is not a valid quantity (use e.g. %s)", f.name, string(f.value), f.examples)
+		}
+		if negative || !strings.ContainsAny(m[1], "123456789") {
+			return fmt.Errorf("resources.%s: %q must be greater than 0", f.name, string(f.value))
+		}
 	}
 	return nil
 }

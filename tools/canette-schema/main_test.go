@@ -118,7 +118,9 @@ func TestBuildConstraintsMatchValidator(t *testing.T) {
 }
 
 // cpu and memory accept bare numbers (YAML decodes them to strings) and
-// strings in the Kubernetes quantity format.
+// strings in the Kubernetes quantity format, and the schema agrees with
+// ResourceConfig.Validate. One rule is validator-only and not checked here: the
+// schema accepts the string "0", and the deploy fails with a clear message.
 func TestResourceQuantities(t *testing.T) {
 	cases := []struct {
 		value string
@@ -133,6 +135,10 @@ func TestResourceQuantities(t *testing.T) {
 		{"1e3", true},
 		{"512MB", false},
 		{"1GB", false},
+		{"1e+09", true},
+		{"1..2", false},
+		{"5Kii", false},
+		{"-1", false},
 		{"lots", false},
 		{"", false},
 	}
@@ -147,6 +153,22 @@ func TestResourceQuantities(t *testing.T) {
 				for _, tc := range cases {
 					if got := matches(q.AnyOf[0], tc.value); got != tc.want {
 						t.Errorf("%s: resources.%s.%s %q: schema=%v, want %v", name, kind, field, tc.value, got, tc.want)
+					}
+					if tc.value == "" {
+						continue // the validator reads an empty value as absent
+					}
+					var v canetteyaml.ResourceValues
+					if field == "cpu" {
+						v.CPU = canetteyaml.Quantity(tc.value)
+					} else {
+						v.Memory = canetteyaml.Quantity(tc.value)
+					}
+					cfg := canetteyaml.ResourceConfig{Requests: v}
+					if kind == "limits" {
+						cfg = canetteyaml.ResourceConfig{Limits: v}
+					}
+					if got := cfg.Validate() == nil; got != tc.want {
+						t.Errorf("%s: resources.%s.%s %q: validator=%v, want %v", name, kind, field, tc.value, got, tc.want)
 					}
 				}
 			}

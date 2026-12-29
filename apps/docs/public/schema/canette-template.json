@@ -232,11 +232,11 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "pattern": "^([+-]?[0-9.]+)([eEinumkKMGTP]*[-+]?[0-9]*)$"
+                        "pattern": "^\\+?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([numkMGTPE]|[KMGTPE]i|[eE][+-]?[0-9]+)?$"
                       },
                       {
                         "type": "number",
-                        "minimum": 0
+                        "exclusiveMinimum": 0
                       }
                     ],
                     "description": "CPU as a Kubernetes quantity, e.g. \"100m\" (0.1 core) or 1."
@@ -245,11 +245,11 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "pattern": "^([+-]?[0-9.]+)([eEinumkKMGTP]*[-+]?[0-9]*)$"
+                        "pattern": "^\\+?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([numkMGTPE]|[KMGTPE]i|[eE][+-]?[0-9]+)?$"
                       },
                       {
                         "type": "number",
-                        "minimum": 0
+                        "exclusiveMinimum": 0
                       }
                     ],
                     "description": "Memory as a Kubernetes quantity, e.g. \"128Mi\" or \"1Gi\" (binary units), or a plain number of bytes. \"MB\"/\"GB\" are not valid: use \"M\"/\"G\" or \"Mi\"/\"Gi\"."
@@ -265,11 +265,11 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "pattern": "^([+-]?[0-9.]+)([eEinumkKMGTP]*[-+]?[0-9]*)$"
+                        "pattern": "^\\+?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([numkMGTPE]|[KMGTPE]i|[eE][+-]?[0-9]+)?$"
                       },
                       {
                         "type": "number",
-                        "minimum": 0
+                        "exclusiveMinimum": 0
                       }
                     ],
                     "description": "CPU as a Kubernetes quantity, e.g. \"100m\" (0.1 core) or 1."
@@ -278,11 +278,11 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "pattern": "^([+-]?[0-9.]+)([eEinumkKMGTP]*[-+]?[0-9]*)$"
+                        "pattern": "^\\+?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([numkMGTPE]|[KMGTPE]i|[eE][+-]?[0-9]+)?$"
                       },
                       {
                         "type": "number",
-                        "minimum": 0
+                        "exclusiveMinimum": 0
                       }
                     ],
                     "description": "Memory as a Kubernetes quantity, e.g. \"128Mi\" or \"1Gi\" (binary units), or a plain number of bytes. \"MB\"/\"GB\" are not valid: use \"M\"/\"G\" or \"Mi\"/\"Gi\"."
@@ -295,13 +295,12 @@
             },
             "additionalProperties": true,
             "type": "object",
-            "description": "CPU and memory requests and limits for the app's container, as Kubernetes quantities. Fields left out fall back to the platform defaults set by the canette admin (100m/128Mi requests and 500m/512Mi limits out of the box)."
+            "description": "CPU and memory requests and limits for the app's container, as Kubernetes quantities. Fields left out fall back to the platform defaults set by the canette admin (100m/128Mi requests and 500m/512Mi limits out of the box). The deployment fails when a value is invalid, a request is greater than its limit (defaults included, so raise both together), or a value is above the maximum set by the canette admin (2 CPU and 4Gi out of the box)."
           },
           "replicas": {
             "type": "integer",
-            "maximum": 20,
             "minimum": 1,
-            "description": "Number of pods to run, from 1 to 20 (higher values are capped at 20). Defaults to 1.",
+            "description": "Number of pods to run. Defaults to 1. The deployment fails when it is above the maximum set by the canette admin (5 out of the box). Not used by cron jobs.",
             "default": 1
           },
           "healthcheck": {

@@ -34,6 +34,22 @@ func ParseBytes(data []byte) (CanetteConfig, error) {
 	return cfg, nil
 }
 
+// CheckResources returns an error when a repository's canette.yaml has an
+// invalid quantity in its resources block, so the user doesn't wait for a build
+// whose deployment would fail on it. The repository's value always wins over
+// the stored one, so nothing can correct it later. Anything that can't be
+// decoded is left to the controller: a runtime field of the wrong type doesn't
+// fail a build.
+func CheckResources(data []byte) error {
+	var cfg struct {
+		Resources canetteyaml.ResourceConfig `yaml:"resources"`
+	}
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return nil
+	}
+	return cfg.Resources.Validate()
+}
+
 // ParseFile reads, size-checks, parses, and validates a canette.yaml file.
 // Returns a zero-value CanetteConfig (not an error) if the file does not exist.
 func ParseFile(path string) (CanetteConfig, error) {

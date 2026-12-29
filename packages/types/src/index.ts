@@ -347,6 +347,12 @@ export interface ResourceDefaults {
   memoryRequest: string
   cpuLimit: string
   memoryLimit: string
+  /** The most one app may ask for. null means no max. */
+  max: {
+    cpu: string | null
+    memory: string | null
+    replicas: number | null
+  }
 }
 
 export interface AppPodMetrics {

@@ -62,11 +62,15 @@ type RuntimeConfig struct {
 	// CPU and memory requests and limits for the app's container, as
 	// Kubernetes quantities. Fields left out fall back to the platform
 	// defaults set by the canette admin (100m/128Mi requests and 500m/512Mi
-	// limits out of the box).
+	// limits out of the box). The deployment fails when a value is invalid, a
+	// request is greater than its limit (defaults included, so raise both
+	// together), or a value is above the maximum set by the canette admin (2
+	// CPU and 4Gi out of the box).
 	Resources ResourceConfig `yaml:"resources,omitempty"`
-	// Number of pods to run, from 1 to 20 (higher values are capped at 20).
-	// Defaults to 1.
-	Replicas *int `yaml:"replicas,omitempty" jsonschema:"minimum=1,maximum=20,default=1"`
+	// Number of pods to run. Defaults to 1. The deployment fails when it is
+	// above the maximum set by the canette admin (5 out of the box). Not used
+	// by cron jobs.
+	Replicas *int `yaml:"replicas,omitempty" jsonschema:"minimum=1,default=1"`
 	// HTTP readiness probe for the app's container. While it fails, the pod
 	// gets no traffic, but it is never restarted. Without this block no probe
 	// is configured. An empty block (healthcheck: {}) enables the probe with
@@ -145,7 +149,7 @@ type ResourceValues struct {
 
 // Quantity is a Kubernetes resource quantity. In YAML it may be a string
 // ("100m", "1Gi") or a bare number (1, 0.5, 1073741824); both decode to the
-// same string, which Kubernetes validates when the app is deployed.
+// same string. ResourceConfig.Validate checks the format.
 type Quantity string
 
 // Healthcheck probe types.

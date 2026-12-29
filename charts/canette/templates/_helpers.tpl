@@ -196,3 +196,38 @@ true
 {{ toYaml . }}
 {{- end }}
 {{- end }}
+
+{{/* A Kubernetes quantity (500m, 4Gi, 1e3) as a plain number, for comparing. */}}
+{{- define "canette.quantityValue" -}}
+{{- $q := toString . -}}
+{{- if not (regexMatch `^\+?([0-9]+(\.[0-9]*)?|\.[0-9]+)([numkMGTPE]|[KMGTPE]i|[eE][+-]?[0-9]+)?$` $q) -}}
+{{- fail (printf "%q is not a valid Kubernetes quantity (use e.g. 500m, 512Mi or 2Gi)" $q) -}}
+{{- end -}}
+{{- $units := dict "n" 1e-9 "u" 1e-6 "m" 1e-3 "k" 1e3 "M" 1e6 "G" 1e9 "T" 1e12 "P" 1e15 "E" 1e18 "Ki" 1024.0 "Mi" 1048576.0 "Gi" 1073741824.0 "Ti" 1099511627776.0 "Pi" 1125899906842624.0 "Ei" 1152921504606846976.0 -}}
+{{- $suffix := regexFind "[a-zA-Z]+$" $q -}}
+{{- if $suffix -}}
+{{- mulf (trimSuffix $suffix $q | float64) (get $units $suffix) -}}
+{{- else -}}
+{{- float64 $q -}}
+{{- end -}}
+{{- end }}
+
+{{/* Refuse api.defaultResources above controller.maxResources: every app that
+     uses the defaults would fail to deploy. */}}
+{{- define "canette.checkMaxResources" -}}
+{{- $max := .Values.controller.maxResources -}}
+{{- $def := .Values.api.defaultResources -}}
+{{- range $c := list
+    (list "cpuRequest" $def.cpuRequest "cpu" $max.cpu)
+    (list "cpuLimit" $def.cpuLimit "cpu" $max.cpu)
+    (list "memoryRequest" $def.memoryRequest "memory" $max.memory)
+    (list "memoryLimit" $def.memoryLimit "memory" $max.memory) -}}
+{{- $maxRaw := index $c 3 -}}
+{{- if $maxRaw -}}
+{{- $maxValue := include "canette.quantityValue" $maxRaw | float64 -}}
+{{- if and (gt $maxValue 0.0) (gt (include "canette.quantityValue" (index $c 1) | float64) $maxValue) -}}
+{{- fail (printf "api.defaultResources.%s (%v) is above controller.maxResources.%s (%v): every app using the defaults would fail to deploy. Lower the default or raise the max." (index $c 0) (index $c 1) (index $c 2) $maxRaw) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
