@@ -85,6 +85,8 @@ An access token is tied to the browser session you authorized it from. Signing o
 | `list_env_vars` | List an app's environment variables and the names of its secrets (secret values are never returned) |
 | `set_env_var` | Create or update a plaintext environment variable — applied on the next deployment, a redeploy is enough |
 | `delete_env_var` | Delete an environment variable — applied on the next deployment, a redeploy is enough |
+| `generate_secret` | Set a secret to a random value nobody sees, such as a new database's password. Never replaces an existing value ([details](#secrets)) |
+| `compose_secret` | Build a secret from secrets of other apps in the same project, such as a connection string ([details](#secrets)) |
 | `request_secret` | Ask you to enter one or more secrets on a canette page, so the values never pass through the agent ([details](#secrets)) |
 | `list_volumes` | List an app's mounted volumes with their type, mount path and config |
 | `create_volume` | Mount a persistent volume, an emptyDir or a ConfigMap file into an app ([details](#volumes)) |
@@ -102,7 +104,15 @@ An access token is tied to the browser session you authorized it from. Signing o
 
 ### Secrets
 
-No MCP tool accepts or returns a secret value, because anything a tool receives ends up in the AI client's conversation and logs. Agents can see which secret names exist (`list_env_vars`), and when an app needs one they call `request_secret` with the names and an optional reason. It returns a link like:
+No MCP tool accepts or returns a secret value, because anything a tool receives ends up in the AI client's conversation and logs. Agents can see which secret names exist (`list_env_vars`), and have three ways to set one:
+
+- **`generate_secret`** stores a new random value, for a password that only has to be random. It fails if the name is already set, so an agent can't overwrite the password of a database that is in use.
+- **`compose_secret`** builds a value from secrets of other apps in the same project, such as a web app's `DATABASE_URL` from the database's password. It must reference at least one secret, and is refused when canette recognizes a password or token typed as plain text. It replaces an existing value only when the agent passes `replace: true`. See [Build a secret from another app's secret](/docs/configuration/secrets#build-a-secret-from-another-apps-secret) for the syntax.
+- **`request_secret`** asks you for values only you have, such as an API key.
+
+With the first two, an agent can set up a database and a web app that share a password without you typing it.
+
+`request_secret` takes the names and an optional reason. It returns a link like:
 
 ```
 https://canette.example.com/dashboard/projects/my-project/apps/my-app/request-secrets?keys=DATABASE_URL,STRIPE_KEY
