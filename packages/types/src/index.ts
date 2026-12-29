@@ -448,6 +448,9 @@ export interface AppTemplate {
 export interface TemplateSecret {
   name: string
   description?: string
+  // Builds the value from secrets of apps in the template, by their template
+  // slugs. The syntax is in apps/api/src/services/secret-refs.ts.
+  valueFrom?: string
 }
 
 // The volume's name is derived from the mount path when it is created.

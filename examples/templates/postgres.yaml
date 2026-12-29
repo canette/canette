@@ -5,8 +5,9 @@
 # The data lives on a 5 GiB persistent volume. Pick the size in the wizard: it
 # can't be changed later.
 #
-# Other apps in the project connect with a DATABASE_URL secret of the form
-#   postgres://app:<POSTGRES_PASSWORD>@<db slug>:5432/app
+# Other apps in the project connect with a DATABASE_URL secret, built from the
+# password under Settings > Environment > Build from other secrets:
+#   postgres://app:{{apps.db.secrets.POSTGRES_PASSWORD | urlencode}}@{{apps.db.slug}}:5432/app
 # See https://canette.dev/docs/configuration/templates#databases
 name: "PostgreSQL (hardened)"
 description: "Private PostgreSQL 16 in hardened mode, with a persistent volume."
@@ -25,7 +26,7 @@ apps:
       PGDATA: /data/pgdata
     secrets:
       - name: POSTGRES_PASSWORD
-        description: "Generate with: openssl rand -hex 24 (hex needs no URL-escaping in DATABASE_URL)"
+        description: "A random password: click Generate"
     resources:
       requests:
         cpu: 100m
