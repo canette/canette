@@ -44,6 +44,10 @@ If an upgrade fails, see [Install & Upgrade Issues](/docs/troubleshooting/helm-i
 
 Newest first. Only releases that need something from you are listed. For everything else, see the [release notes](https://github.com/canette/canette/releases).
 
+### v1.7.0
+
+- **Don't roll back to v1.5.0.** Stopped deployments now keep a record of what they applied. v1.5.0 reads that record as a request to stop the app, so after a rollback to it, running apps that were stopped at some point before can be taken down. Rolling back to v1.6.x is safe. Upgrading directly from v1.5.0 works, but if you want to be able to roll back, upgrade to v1.6.3 first.
+
 ### v1.6.2
 
 - **Railpack 0.46.** canette now builds with railpack 0.46 instead of 0.44. The base image stays Debian 13. Running apps keep their image until their next build (a Deploy, not a Redeploy). Tell your users, because a few apps may need a change when they next build:
