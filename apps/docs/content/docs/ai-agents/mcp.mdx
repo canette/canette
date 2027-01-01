@@ -194,6 +194,23 @@ The server tells agents to read the canette.yaml reference before writing a `can
 
 The [JSON Schemas](/docs/configuration/canette-yaml#json-schema) for `canette.yaml` and `canette-template.yaml` are bundled the same way. Agents read them with `get_canette_yaml_schema`, or as the `canette-schema://canette.json` and `canette-schema://canette-template.json` resources.
 
+#### Without the MCP server
+
+Agents that aren't connected to your instance can read the docs for the latest canette as markdown on canette.dev:
+
+- [`https://canette.dev/llms.txt`](https://canette.dev/llms.txt): an index of every page with a description and a link to its markdown
+- [`https://canette.dev/llms-full.txt`](https://canette.dev/llms-full.txt): all pages in one file
+- Each page as markdown, e.g. [`https://canette.dev/llms.mdx/docs/configuration/canette-yaml/content.md`](https://canette.dev/llms.mdx/docs/configuration/canette-yaml/content.md): linked from `llms.txt` and from the page's own HTML (`<link rel="alternate" type="text/markdown">`)
+
+To point agents to them, add this to your repository's `AGENTS.md` or `CLAUDE.md`:
+
+```md
+This app is deployed with canette. Docs: https://canette.dev/llms.txt
+If the canette MCP server is connected, use its search_docs and get_docs_page tools instead.
+```
+
+Agents shouldn't call `https://canette.dev/api/search`. It ignores the query and returns the whole search index, which the search box on the site uses.
+
 ### Example prompts
 
 **Deploying a repository:**
