@@ -16,6 +16,15 @@ describe("examples/templates", () => {
     expect(files.length).toBeGreaterThan(0)
   })
 
+  it("matches the copy of postgres.yaml in the docs", () => {
+    const docs = readFileSync(join(import.meta.dir, "../../../docs/content/docs/configuration/templates.mdx"), "utf8")
+    const block = [...docs.matchAll(/```yaml\n([\s\S]*?)```/g)]
+      .map((m) => m[1]!)
+      .find((yaml) => yaml.includes('name: "PostgreSQL (hardened)"'))
+    expect(block).toBeDefined()
+    expect(load(block!)).toEqual(load(readFileSync(join(EXAMPLES_DIR, "postgres.yaml"), "utf8")))
+  })
+
   for (const file of files) {
     describe(file, () => {
       const yaml = readFileSync(join(EXAMPLES_DIR, file), "utf8")

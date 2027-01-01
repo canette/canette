@@ -118,7 +118,7 @@ export const features: Feature[] = [
       </Icon>
     ),
     title: "Databases and templates",
-    body: "Set up several apps at once from a template, including hardened Postgres and Valkey. Persistent volumes keep their data across deploys.",
+    body: "Set up several apps at once from a template, including hardened Postgres, MariaDB and Valkey. Persistent volumes keep their data across deploys.",
   },
   {
     icon: (

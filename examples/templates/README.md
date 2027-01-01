@@ -5,6 +5,7 @@ Ready-to-use [`canette-template.yaml`](https://canette.dev/docs/configuration/te
 | File | What it creates |
 |------|-----------------|
 | [`postgres.yaml`](./postgres.yaml) | Private PostgreSQL 16 in hardened mode |
+| [`mariadb.yaml`](./mariadb.yaml) | Private MariaDB 11.8 (MySQL-compatible) in hardened mode |
 | [`valkey.yaml`](./valkey.yaml) | Private Valkey 8 (Redis-compatible) in hardened mode, with a password |
 | [`web-app-postgres.yaml`](./web-app-postgres.yaml) | A web app built from Git plus a hardened PostgreSQL, wired together with a `DATABASE_URL` secret built from the database's password |
 

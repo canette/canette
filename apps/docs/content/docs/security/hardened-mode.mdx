@@ -74,6 +74,7 @@ Common directories:
 | Next.js | `/tmp`, `/app/.next/cache` | Cache for `next/image` optimization. See the [Next.js notes](#nextjs). |
 | nginx (unprivileged image) | `/tmp` | `nginxinc/nginx-unprivileged` keeps its pid and temp files in `/tmp`. |
 | PostgreSQL | `/tmp`, `/var/run/postgresql` | Plus a persistent volume for the data, see the [PostgreSQL example](#postgresql). |
+| MariaDB, MySQL | `/tmp`, `/run/mysqld` | Plus a persistent volume for the data, see the [MariaDB example](#mariadb-and-mysql). |
 | Python | `/tmp` | Python can't write `__pycache__` files and silently skips them. Set `PYTHONDONTWRITEBYTECODE=1` in `env` to make that explicit. |
 
 ### Set `HOME` to a writable directory
@@ -99,7 +100,7 @@ canette apps listen on `PORT` (3000 by default), so this only affects images wit
 - **Images that must start as root**, for example to install packages or to `chown` files at startup and then switch user. They fail with `Operation not permitted` or `permission denied` in the app logs.
 - **Images that listen on port 80**, such as the default `nginx` image, on clusters that keep low ports for root (`bind() to 0.0.0.0:80 failed (13: Permission denied)`, see [Use a port of 1024 or higher](#use-a-port-of-1024-or-higher)). Use an unprivileged variant that listens on a higher port, which works on every cluster.
 
-Many official images that start as root also support running as any user when their directories are writable, as PostgreSQL, Valkey and Redis do in the examples below.
+Many official images that start as root also support running as any user when their directories are writable, as PostgreSQL, MariaDB, Valkey and Redis do in the examples below.
 
 ## Examples
 
@@ -160,6 +161,19 @@ env:
 ```
 
 `PGDATA` must be a subdirectory of the volume. PostgreSQL insists on owning its data directory, and the volume's top directory is owned by root. `user: 999` is the image's own `postgres` user, which also works with a data directory that a root-started container created earlier. For a complete template, see [Databases](/docs/configuration/templates#databases).
+
+### MariaDB and MySQL
+
+The official `mariadb` and `mysql` images run as their own `mysql` user, `999`. Add a persistent volume at `/data` in the app's settings, then point the data directory at a subdirectory of it. For `mysql`, use `mysqld` instead of `mariadbd`. For a complete MariaDB template, see [Databases](/docs/configuration/templates#databases).
+
+```yaml
+security:
+  hardened: true
+  user: 999
+  writable_paths: ["/tmp", "/run/mysqld"]
+runtime:
+  command: ["docker-entrypoint.sh", "mariadbd", "--datadir=/data/mysql"]
+```
 
 ### Valkey and Redis
 
