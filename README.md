@@ -19,7 +19,7 @@ You don't need to know what a container is to use canette.
 - **Connect a repo and deploy.** canette detects how to build it with [Railpack](https://railpack.com). If you have a Dockerfile, it uses that, and you can also deploy a prebuilt image.
 - **Or let your agent do it.** canette's [MCP server](https://canette.dev/docs/ai-agents/mcp) lets Claude Code, Cursor, Codex and other agents create apps, deploy them, read logs and diagnose failed builds. When an app needs a secret, the agent sends you a link and you enter the value yourself, so it never passes through the agent.
 - **Share it safely.** Put a password on a demo, keep a service cluster-internal, or run it on a schedule.
-- **Add a database.** Templates set up Postgres or Valkey next to your app, with persistent storage.
+- **Add a database.** Templates set up Postgres, MariaDB or Valkey next to your app, with persistent storage.
 
 ### For platform teams
 
@@ -50,7 +50,7 @@ You don't need to know what a container is to use canette.
 - Push-to-deploy webhooks for GitHub, GitLab and Gitea
 - Web apps, cluster-internal services and scheduled jobs (CronJob)
 - Persistent volumes, temporary storage and config files
-- Multi-app templates, including hardened Postgres and Valkey examples
+- Multi-app templates, including hardened Postgres, MariaDB and Valkey examples
 - Optional `canette.yaml` in the repo, with a published [JSON Schema](https://canette.dev/schema/canette.json)
 
 **Share and operate**

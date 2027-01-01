@@ -268,6 +268,8 @@ apps:
       limits:
         cpu: 500m
         memory: 1Gi
+    healthcheck:
+      type: tcp
     security:
       hardened: true
       user: 999
@@ -307,6 +309,7 @@ canette has no managed database service. A database runs as an app of its own: a
 | Template | What it creates | Volume |
 |----------|-----------------|--------|
 | [`postgres.yaml`](https://github.com/canette/canette/blob/main/examples/templates/postgres.yaml) | Private PostgreSQL 16 in hardened mode | `/data`, `5Gi` |
+| [`mariadb.yaml`](https://github.com/canette/canette/blob/main/examples/templates/mariadb.yaml) | Private [MariaDB](https://mariadb.org) 11.8 in hardened mode. Apps use it with their MySQL client libraries | `/data`, `5Gi` |
 | [`valkey.yaml`](https://github.com/canette/canette/blob/main/examples/templates/valkey.yaml) | Private [Valkey](https://valkey.io) 8 in hardened mode, with a password. Valkey is the BSD-licensed fork of Redis, and apps use it with their Redis client libraries | `/data`, `1Gi` (remove it for a pure cache) |
 | [`web-app-postgres.yaml`](https://github.com/canette/canette/blob/main/examples/templates/web-app-postgres.yaml) | A web app built from Git plus the hardened PostgreSQL, wired together with a `DATABASE_URL` secret | `/data` on the database, `5Gi` |
 
@@ -344,6 +347,8 @@ apps:
       limits:
         cpu: 500m
         memory: 1Gi
+    healthcheck:
+      type: tcp
     security:
       hardened: true
       user: 999
@@ -363,6 +368,26 @@ The volume goes at `/data`, not at the image's default data directory: directory
 - **`user: 999`** is the image's own `postgres` user. It also works with a data directory that a root-started `postgres` container created earlier, which a different UID can't open.
 - **`resources`** sized for a small database rather than the platform's defaults for web apps. Raise the memory limit for larger datasets.
 
+### MariaDB and MySQL
+
+The MariaDB template follows the same pattern, with these differences:
+
+- The data directory is set in `runtime.command` (`--datadir=/data/mysql`), because the image has no environment variable for it.
+- It has two secrets: `MARIADB_PASSWORD` for the `app` user, and `MARIADB_ROOT_PASSWORD` for administration. `MARIADB_ROOT_HOST: localhost` means root can only log in from inside the database's own container.
+- It sets `--log-warnings=1`, because of a trade-off between the healthcheck and the log, see below.
+
+MariaDB logs an `Aborted connection` warning every time the TCP healthcheck connects, every 10 seconds by default. The log level that hides those warnings also hides failed logins. Choose what matters most to you:
+
+| Option | Healthcheck | Failed logins in the log | Log noise |
+|--------|-------------|--------------------------|-----------|
+| Keep the template as it is | Yes | No | No |
+| Remove `--log-warnings=1` | Yes | Yes | A warning per check |
+| Remove `--log-warnings=1` and `healthcheck` | No | Yes | No |
+
+Without the healthcheck, the database is reported live as soon as its container runs, even if it is still starting or hangs.
+
+If you need MySQL itself, the official `mysql:8.4` image runs with the same `security` block and volume. Name the variables `MYSQL_…` instead of `MARIADB_…`, and set `command: ["docker-entrypoint.sh", "mysqld", "--datadir=/data/mysql"]`.
+
 ### Connect an app to the database
 
 The consuming app gets a `DATABASE_URL` **secret**, never a plaintext `env` value, because it contains the password:
@@ -372,6 +397,8 @@ postgres://app:{{apps.db.secrets.POSTGRES_PASSWORD | urlencode}}@{{apps.db.slug}
 ```
 
 canette fills in the database's password and slug, so you never copy the password. In a template, set this as the secret's [`value_from`](#shared-secrets). For an app that already exists, add the secret under **Settings → Environment** and choose [**Build from other secrets**](/docs/configuration/secrets#build-a-secret-from-another-apps-secret). Replace `db` with your database's slug.
+
+For MariaDB: `mysql://app:{{apps.db.secrets.MARIADB_PASSWORD | urlencode}}@{{apps.db.slug}}:3306/app`.
 
 For Valkey it's a `REDIS_URL` secret: `redis://:{{apps.cache.secrets.VALKEY_PASSWORD | urlencode}}@{{apps.cache.slug}}:6379`.
 
@@ -393,6 +420,15 @@ canette doesn't back up app volumes. Choose one of these:
   kubectl exec -n <namespace> deploy/<database slug> -- pg_dump -U app app > backup.sql
   # Restore into an empty database
   kubectl exec -i -n <namespace> deploy/<database slug> -- psql -U app app < backup.sql
+  ```
+
+  For MariaDB, a shell in the pod reads the password from its environment:
+
+  ```bash
+  # Back up
+  kubectl exec -n <namespace> deploy/<database slug> -- sh -c 'mariadb-dump --single-transaction -u app -p"$MARIADB_PASSWORD" app' > backup.sql
+  # Restore into an empty database
+  kubectl exec -i -n <namespace> deploy/<database slug> -- sh -c 'mariadb -u app -p"$MARIADB_PASSWORD" app' < backup.sql
   ```
 
   For Valkey, `valkey-cli -a "$VALKEY_PASSWORD" SAVE` writes `/data/dump.rdb`, which Valkey loads at startup.

@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=https://canette.dev/schema/canette-template.json
+#
+# Private MariaDB 11.8 (LTS) in hardened mode. Apps connect with their MySQL
+# client libraries and mysql:// URLs.
+#
+# The data lives on a 5 GiB persistent volume. Pick the size in the wizard: it
+# can't be changed later.
+#
+# Other apps in the project connect with a DATABASE_URL secret, built from the
+# password under Settings > Environment > Build from other secrets:
+#   mysql://app:{{apps.db.secrets.MARIADB_PASSWORD | urlencode}}@{{apps.db.slug}}:3306/app
+# See https://canette.dev/docs/configuration/templates#databases
+name: "MariaDB (hardened)"
+description: "Private MariaDB 11.8 (MySQL-compatible) in hardened mode, with a persistent volume."
+
+apps:
+  - name: MariaDB
+    slug: db
+    source_type: image
+    image_url: mariadb
+    image_tag: "11.8"
+    deployment_type: private
+    port: 3306
+    env:
+      MARIADB_USER: app
+      MARIADB_DATABASE: app
+      # root can only log in from inside the database's own container.
+      MARIADB_ROOT_HOST: localhost
+    secrets:
+      - name: MARIADB_PASSWORD
+        description: "A random password for the app user: click Generate"
+      - name: MARIADB_ROOT_PASSWORD
+        description: "A random password for root, for administration only: click Generate"
+    runtime:
+      # The image has no environment variable for the data directory.
+      # --log-warnings=1 goes with the healthcheck below: without it, every
+      # check logs an "Aborted connection" warning. It also hides failed logins.
+      # To log those, remove it, and the healthcheck too if you want a quiet log.
+      command: ["docker-entrypoint.sh", "mariadbd", "--datadir=/data/mysql", "--log-warnings=1"]
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+    volumes:
+      # Not under /var, where directory mounts are rejected. The data directory
+      # is a subdirectory, so files at the volume's top level (lost+found)
+      # aren't taken for databases.
+      - type: pvc
+        mount_path: /data
+        config:
+          size: 5Gi
+    # Ready once port 3306 accepts connections, so a database that hangs
+    # at startup isn't reported live.
+    healthcheck:
+      type: tcp
+    security:
+      hardened: true
+      # The image's own mysql user.
+      user: 999
+      writable_paths: ["/tmp", "/run/mysqld"]
