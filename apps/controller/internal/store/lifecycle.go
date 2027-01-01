@@ -422,19 +422,6 @@ func recordStop(ctx context.Context, tx *sql.Tx, l Lease, generation int64) erro
 		WHERE app_id = $2 AND status = 'pending_deployment'`, now, l.AppID); err != nil {
 		return err
 	}
-	// v1.5.0 takes a stopped row that still has its manifest, or a failed
-	// attempt marked teardown_requested_at, on a running app for a Stop
-	// (AdoptLegacyWrites). None may be left for it to find after a rollback,
-	// so they are cleared here until the release that drops the column.
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE deployments
-		SET applied_manifest = CASE WHEN status = 'stopped' THEN NULL ELSE applied_manifest END,
-		    teardown_requested_at = NULL
-		WHERE app_id = $1
-		  AND (teardown_requested_at IS NOT NULL OR (status = 'stopped' AND applied_manifest IS NOT NULL))`,
-		l.AppID); err != nil {
-		return err
-	}
 	res, err := tx.ExecContext(ctx, `
 		UPDATE app_runtime
 		SET applied_deployment_id = NULL, live_url = NULL, last_error = NULL,

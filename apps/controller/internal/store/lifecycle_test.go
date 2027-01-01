@@ -383,15 +383,11 @@ func TestFenceStop(t *testing.T) {
 	s, db := testStore(t)
 	addLifecycleApp(t, db, lifecycleApp{id: "app", desired: "stopped", generation: 4, target: "rolling", reconciled: 3, token: "mine"},
 		[2]string{"live", "live"}, [2]string{"rolling", "deploying"},
-		[2]string{"was-stopped", "stopped"}, [2]string{"marked", "failed"})
+		[2]string{"was-stopped", "stopped"}, [2]string{"failed", "failed"})
 	// Stopped before its build was rolled out.
 	addLifecycleApp(t, db, lifecycleApp{id: "built", desired: "stopped", generation: 2, target: "waiting", reconciled: 1, token: "mine"},
 		[2]string{"waiting", "pending_deployment"})
 	if _, err := db.Exec(`UPDATE deployments SET applied_manifest = 'm'`); err != nil {
-		t.Fatal(err)
-	}
-	// A failed attempt a v1.5.0 API pod marked for teardown.
-	if _, err := db.Exec(`UPDATE deployments SET teardown_requested_at = $1 WHERE id = 'marked'`, intentWritten); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`UPDATE app_runtime SET applied_deployment_id = 'live', live_url = 'https://x',
@@ -410,21 +406,16 @@ func TestFenceStop(t *testing.T) {
 		t.Errorf("torn down %d times, want 2", tornDown)
 	}
 	for id, want := range map[string]string{
-		"live": "stopped", "rolling": "stopped", "waiting": "superseded", "was-stopped": "stopped", "marked": "failed",
+		"live": "stopped", "rolling": "stopped", "waiting": "superseded", "was-stopped": "stopped", "failed": "failed",
 	} {
 		if got := statusOf(t, db, id); got != want {
 			t.Errorf("%s: %s, want %s", id, got, want)
 		}
 	}
-	// No teardown markers are left for v1.5.0 to take for a Stop after a
-	// rollback.
-	_, _, manifest, requested := teardownState(t, db, "marked")
-	if manifest != "m" || requested.Valid {
-		t.Errorf("marked: manifest %q, teardown_requested_at %v; want the manifest kept, the marker cleared", manifest, requested)
-	}
-	for _, id := range []string{"live", "rolling", "was-stopped"} {
-		if _, _, manifest, _ := teardownState(t, db, id); manifest != "" {
-			t.Errorf("%s: manifest %q, want it cleared", id, manifest)
+	// Every attempt keeps the record of what it applied.
+	for _, id := range []string{"live", "rolling", "waiting", "was-stopped", "failed"} {
+		if manifest := manifestOf(t, db, id); manifest != "m" {
+			t.Errorf("%s: manifest %q, want it kept", id, manifest)
 		}
 	}
 	if r := runtimeOf(t, db, "app"); r.reconciled != 4 || r.applied.Valid || r.liveURL.Valid {

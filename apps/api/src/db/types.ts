@@ -112,8 +112,6 @@ export interface Database {
     schedule: string | null
     password_gate_enabled: boolean
     password_gate_password_hash: string | null
-    // live_url is still in the schema, unused (app_runtime.live_url replaced
-    // it), and is dropped in the next release.
     canette_config: string | null
     position: number
     created_at: string
@@ -141,9 +139,6 @@ export interface Database {
     repo_canette_config: string | null
     deployment_snapshot: string | null
     claimed_at: string | null
-    // Only cleared, for v1.5.0 during an upgrade or a rollback (see
-    // cancelPendingTeardowns). Dropped in the next release.
-    teardown_requested_at: string | null
     // The Kubernetes workload (Deployment or CronJob) the controller applied
     // for this attempt (#332). Written only by the controller: the object's
     // UID and the metadata.generation the apply wrote, and the

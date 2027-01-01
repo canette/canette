@@ -10,7 +10,7 @@ The controller polls for deployments with `status='deploying'` (set by the build
 - A `Service` exposing app port (default 3000)
 - An `HTTPRoute` routing `{appSlug}-{projectSlug}.{clusterDomain}` to the service
 
-After the rollout succeeds it marks the deployment `live` and sets `apps.live_url`.
+After the rollout succeeds it marks the deployment `live` and sets `app_runtime.live_url`.
 
 Runtime logs are streamed live from the pod by the `logstreamer` service — the controller does not poll or store them.
 

@@ -27,12 +27,11 @@ func deploymentState(t *testing.T, db *sql.DB, id string) (status, errMsg string
 	return status, msg.String, claimedAt
 }
 
-func teardownState(t *testing.T, db *sql.DB, id string) (status, errMsg, manifest string, requested sql.NullTime) {
+func manifestOf(t *testing.T, db *sql.DB, id string) string {
 	t.Helper()
-	var msg, man sql.NullString
-	if err := db.QueryRow(`SELECT status, error_message, applied_manifest, teardown_requested_at FROM deployments WHERE id = $1`, id).
-		Scan(&status, &msg, &man, &requested); err != nil {
+	var manifest sql.NullString
+	if err := db.QueryRow(`SELECT applied_manifest FROM deployments WHERE id = $1`, id).Scan(&manifest); err != nil {
 		t.Fatal(err)
 	}
-	return status, msg.String, man.String, requested
+	return manifest.String
 }
