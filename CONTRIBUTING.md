@@ -42,6 +42,13 @@ golangci-lint uses the config at [`.golangci.yml`](./.golangci.yml) in the repo 
 
 ```bash
 bun run test:api
+bun run test:ui
+```
+
+The UI tests build the UI and run it in Chromium with a mocked API, so they need no API server or database. Playwright needs [Node.js](https://nodejs.org) and a one-time browser download:
+
+```bash
+bun run --cwd apps/ui playwright install chromium
 ```
 
 ### Go
