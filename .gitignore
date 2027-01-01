@@ -14,6 +14,8 @@ out/
 build/
 apps/docs/.docusaurus/
 apps/docs/build/
+apps/ui/test-results/
+apps/ui/playwright-report/
 apps/logstreamer/logstreamer
 apps/builder/git-init
 apps/builder/canette-build

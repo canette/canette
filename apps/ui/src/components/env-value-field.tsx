@@ -16,6 +16,8 @@ function randomSecret(): string {
 type EnvValueFieldProps = {
   /** Lets a <Label htmlFor> point at the field. */
   id?: string
+  /** Names the field when no label points at it. */
+  ariaLabel?: string
   value: string
   onChange: (value: string) => void
   isSecret: boolean
@@ -38,6 +40,7 @@ type EnvValueFieldProps = {
  */
 export function EnvValueField({
   id,
+  ariaLabel,
   value,
   onChange,
   isSecret,
@@ -66,6 +69,7 @@ export function EnvValueField({
       {multiline ? (
         <Textarea
           id={id}
+          aria-label={ariaLabel}
           value={value}
           onChange={(e) => handleChange(e.target.value)}
           placeholder={placeholder}
@@ -76,6 +80,7 @@ export function EnvValueField({
         <Input
           type={isSecret && !showSecret ? "password" : "text"}
           id={id}
+          aria-label={ariaLabel}
           value={value}
           onChange={(e) => handleChange(e.target.value)}
           placeholder={placeholder}

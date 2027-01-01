@@ -14,6 +14,7 @@
     "build:api:migrate": "bun run --cwd apps/api build:migrate",
     "build:docs": "bun run --cwd apps/docs build",
     "test:api": "bun test --cwd apps/api",
+    "test:ui": "bun run --cwd apps/ui test:unit && bun run --cwd apps/ui test:browser",
     "generate:schema": "cd tools/canette-schema && go run .",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix --fix-dangerously",

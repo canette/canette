@@ -163,6 +163,7 @@ function EnvRow({ label, value, isSecret, onSave, onCompose, onDelete }: {
             value={draft}
             onChange={setDraft}
             isSecret={isSecret}
+            ariaLabel={`Value of ${label}`}
             className="h-7"
             canGenerate
             onMultilineChange={setMultiline}
@@ -191,11 +192,11 @@ function EnvRow({ label, value, isSecret, onSave, onCompose, onDelete }: {
               <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={stopEditing} disabled={saving}>Cancel</Button>
             </>
           ) : (
-            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => { setDraft(isSecret ? "" : value); setEditing(true) }}>
+            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" aria-label={`${isSecret ? "Update" : "Edit"} ${label}`} onClick={() => { setDraft(isSecret ? "" : value); setEditing(true) }}>
               {isSecret ? "Update" : "Edit"}
             </Button>
           )}
-          <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive" onClick={handleDelete} disabled={saving}>×</Button>
+          <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive" aria-label={`Delete ${label}`} onClick={handleDelete} disabled={saving}>×</Button>
         </div>
       </div>
       {editing && (onCompose || error) && (
@@ -470,6 +471,7 @@ function VolumeSection({ appId }: { appId: string }) {
               )}
               <Button size="sm" variant="ghost"
                 className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                aria-label={`Delete volume at ${vol.mountPath}`}
                 onClick={() => { setDeleteId(vol.id); setDeleteError("") }}>
                 <Trash2 size={13} />
               </Button>
@@ -557,6 +559,7 @@ function VolumeSection({ appId }: { appId: string }) {
               <p className="text-xs text-muted-foreground font-mono">{volToEdit.mountPath}</p>
             )}
             <Textarea
+              aria-label="File content"
               value={editContent}
               onChange={(e) => setEditContent(e.target.value)}
               className="font-mono text-xs min-h-[200px]"
