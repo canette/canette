@@ -24,6 +24,14 @@ spec:
         - name: postgres
           image: {{ .Values.postgres.image }}
           imagePullPolicy: {{ include "canette.imagePullPolicy" .Values.postgres.image }}
+          {{- with .Values.postgres.appArmorProfile }}
+          {{- if not (has . (list "RuntimeDefault" "Unconfined")) }}
+          {{- fail (printf "postgres.appArmorProfile must be empty, RuntimeDefault or Unconfined, not %q" (toString .)) }}
+          {{- end }}
+          securityContext:
+            appArmorProfile:
+              type: {{ . }}
+          {{- end }}
           ports:
             - containerPort: 5432
           envFrom:

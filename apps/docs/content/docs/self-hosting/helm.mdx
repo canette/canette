@@ -130,6 +130,7 @@ These values are snapshotted into each deployment at trigger time. Changing them
 |-------|---------|-------------|
 | `postgres.enabled` | `true` | Deploy in-cluster PostgreSQL |
 | `postgres.password` | `""` | Override auto-generated postgres password (leave empty to auto-generate) |
+| `postgres.appArmorProfile` | `""` | AppArmor profile of the bundled Postgres container: empty (runtime default), `RuntimeDefault` or `Unconfined`. For [Ubuntu 26.04 nodes](/docs/self-hosting/requirements#ubuntu-2604-nodes) you can't change. Setting it needs Kubernetes 1.30+ |
 | `externalDatabase.url` | `""` | External DB connection string when `postgres.enabled=false` |
 | `externalDatabase.ssl.rejectUnauthorized` | `true` | Verify the database server's TLS certificate. Set to `false` only for dev/testing — disables MITM protection. |
 | `registry.enabled` | `true` | Deploy in-cluster image registry, exposed via HTTPRoute at `registry.<domain>` |

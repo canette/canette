@@ -36,6 +36,12 @@ postgres:
   # the postgres-credentials Secret, reusing it on every upgrade.
   # Set this to use your own password instead (e.g. for disaster recovery).
   password: ""
+  # AppArmor profile of the postgres container: "" (the container runtime's
+  # default), RuntimeDefault or Unconfined. Ubuntu 26.04 nodes block the signals
+  # Postgres needs to start. Prefer fixing that with a sysctl on the nodes (see
+  # the Requirements docs). Set Unconfined only when you can't change the nodes:
+  # it turns AppArmor off for this container. Setting it needs Kubernetes 1.30+.
+  appArmorProfile: ""
   resources:
     requests:
       cpu: 100m
