@@ -65,6 +65,7 @@ The encryption key is auto-generated on first install and reused on every subseq
 |-------|---------|-------------|
 | `postgres.enabled` | `true` | Deploy an in-cluster PostgreSQL instance |
 | `postgres.password` | `canette` | PostgreSQL password (change in production) |
+| `postgres.appArmorProfile` | `""` | AppArmor profile of the PostgreSQL container: empty (runtime default), `RuntimeDefault` or `Unconfined` (Kubernetes 1.30+) |
 | `postgres.storage` | `1Gi` | PVC size for PostgreSQL data |
 | `externalDatabase.url` | `""` | Connection string when `postgres.enabled=false` |
 | `registry.enabled` | `true` | Deploy an in-cluster image registry |

@@ -49,3 +49,5 @@ The node runs Ubuntu 26.04, which sets `kernel.apparmor_restrict_unprivileged_un
 ### Fix
 
 Set `kernel.apparmor_restrict_unprivileged_unconfined=0` on each node, as described in [Requirements](/docs/self-hosting/requirements#ubuntu-2604-nodes), then delete the `postgres` pod so it starts again.
+
+If you can't change the nodes, set `postgres.appArmorProfile: Unconfined` in your Helm values and run `helm upgrade`. It needs Kubernetes 1.30+, and only covers the bundled Postgres, not the apps you deploy.
